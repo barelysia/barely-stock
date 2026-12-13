@@ -1812,6 +1812,16 @@ recommended=false,
 level80=false,
 dupe5=false,
 gear5=false,
+crests=false,
+crestMinR=3,
+crestReserve=0,
+crestRolls=0,
+secretActive=false,
+secretQueued=false,
+secretLastCheck=0,
+secretLastTry=0,
+secretRejects=0,
+secretBackoffUntil=0,
 diff=1,
 raidDiff=1,
 raidBoss="raid_gun",
@@ -1869,13 +1879,14 @@ recSettled=false,
 recFails=0,
 recActivity="idle",
 }
-F.farmLoops={claim=false,hatch=false,afk=false,raid=false,summon=false,bestHeroes=false,bestPet=false,bestGear=false,level80=false,dupe5=false,gear5=false,priority=false,elemRush=false,bossRush=false,worldBoss=false,guildBoss=false,secretBoss=false,specials=false,gearAbilities=false,chapterRun=false,waveFarm=false,arena=false,recovery=false}
+F.farmLoops={claim=false,hatch=false,afk=false,raid=false,summon=false,bestHeroes=false,bestPet=false,bestGear=false,level80=false,dupe5=false,gear5=false,crests=false,priority=false,elemRush=false,bossRush=false,worldBoss=false,guildBoss=false,secretBoss=false,specials=false,gearAbilities=false,chapterRun=false,waveFarm=false,arena=false,recovery=false}
 UI.farmUiRefs={}
 F.rankedHeroes,F.teamSize=nil,nil
 F.farmLastRaidAttempt=0
 UI.cardStatus={}
 F.equipDetail=""
 F.upgradeDetail=""
+F.crestDetail=""
 UI.farmCard=S.card(UI.farmLeft,UDim2.new(1,0,0,238),UDim2.new(0,0,0,0))
 UI.farmCard.LayoutOrder=1
 S.cardHeader(UI.farmCard,"Master")
@@ -1906,6 +1917,7 @@ if farm.bestGear then table.insert(a,"Best Gear")end
 if farm.level80 then table.insert(a,"Level 80")end
 if farm.dupe5 then table.insert(a,"Dupe +5")end
 if farm.gear5 then table.insert(a,"Gear +5")end
+if farm.crests then table.insert(a,"Crests")end
 if farm.priority then table.insert(a,"Priority")end
 if farm.elemRush then table.insert(a,"Elem Rush")end
 if farm.bossRush then table.insert(a,"Boss Rush")end
@@ -1966,6 +1978,13 @@ if F.upgradeDetail~=""then
 c=c.." | "..F.upgradeDetail
 end
 UI.cardStatus.upgrades.Text=c
+end
+if UI.cardStatus.crests then
+local c=farm.crests and"On"or"Off"
+if F.crestDetail and F.crestDetail~=""then
+c=c.." | "..F.crestDetail
+end
+UI.cardStatus.crests.Text=c
 end
 if UI.cardStatus.priority then
 UI.cardStatus.priority.Text=farm.priority and"First ready mode wins"or"Off"
@@ -3282,6 +3301,176 @@ end
 F.farmLoops.gear5=false
 end)
 end
+
+function F.setCrestStatus(a)
+F.crestDetail=a
+F.refreshFarmStatus(a)
+end
+function F.crestDef(id)
+local m=F.requireModule("Shared.Crests")
+if m and type(m.Defs)=="table" and type(id)=="string" then
+local d=m.Defs[id]
+if type(d)=="table" then return d end
+end
+return nil
+end
+function F.crestParse(v,depth)
+depth=depth or 0
+if depth>3 or v==nil then return nil end
+if type(v)=="string" then
+local d=F.crestDef(v)
+if d then return {id=v,name=d.name or v,r=tonumber(d.r) or 0} end
+return nil
+end
+if type(v)=="table" then
+local id=v.id or v.crest or v.crestId or v.key
+if type(id)=="string" then
+local d=F.crestDef(id)
+if d then return {id=id,name=d.name or id,r=tonumber(v.r or v.rarity) or tonumber(d.r) or 0} end
+if tonumber(v.r or v.rarity) then return {id=id,name=tostring(v.name or id),r=tonumber(v.r or v.rarity)} end
+end
+for _,k in ipairs({"crest","result","rolled","new","data","item"}) do
+local got=F.crestParse(v[k],depth+1)
+if got then return got end
+end
+end
+return nil
+end
+function F.currentCrest(data,heroId)
+local m=F.requireModule("Shared.Crests")
+if m and type(m.Of)=="function" then
+local ok,res=pcall(m.Of,data,heroId)
+if ok then
+local got=F.crestParse(res)
+if got then return got end
+end
+end
+if data and type(data.crests)=="table" then
+local got=F.crestParse(data.crests[heroId])
+if got then return got end
+end
+return nil
+end
+function F.crestRoleFit(role,crest)
+if not crest then return false end
+if crest.r>=4 then return true end
+if role=="dps" then return crest.id=="crest_drums" end
+if role=="tank" then return crest.id=="crest_moon" or crest.id=="crest_dragon" end
+return crest.id=="crest_twin" or crest.id=="crest_moon"
+end
+function F.crestAccept(role,crest,current)
+if not crest then return false end
+if current and current.r>=4 and crest.r<current.r then return false end
+if crest.r>=farm.crestMinR and F.crestRoleFit(role,crest) then return true end
+if current and crest.r>current.r and crest.r>=3 then return true end
+if not current and crest.r>=farm.crestMinR then return true end
+return false
+end
+function F.crestTeamOrder(data)
+local ranked=F.rankedHeroes(data)
+local byId={}
+for _,h in ipairs(ranked) do byId[h.id]=h end
+local order={}
+local seen={}
+local function add(id)
+if id and not seen[id] and byId[id] then
+seen[id]=true
+table.insert(order,byId[id])
+end
+end
+if data and type(data.team)=="table" then
+for _,want in ipairs({"dps","support","healer","tank"}) do
+for _,id in ipairs(data.team) do
+local h=byId[id]
+if h and h.role==want then add(id) end
+end
+end
+for _,id in ipairs(data.team) do add(id) end
+end
+return order
+end
+function F.crestRollOnce(hero)
+local data=S.getData()
+local tokens=data and tonumber(data.crestTokens) or 0
+if tokens<=farm.crestReserve then
+F.setCrestStatus("crests paused, tokens "..tokens.." at reserve "..farm.crestReserve)
+return false,"reserve"
+end
+local current=F.currentCrest(data,hero.id)
+local ok,res=F.invokeRemote("Crest","roll",hero.id)
+local good,msg=F.responseState(ok,res)
+if not good then
+F.setCrestStatus("crest roll rejected for "..hero.name..": "..msg)
+return false,msg
+end
+farm.crestRolls=farm.crestRolls+1
+task.wait(0.5)
+local rolled=F.crestParse(res)
+if not rolled then
+local fresh=S.getData()
+rolled=F.currentCrest(fresh,hero.id)
+if rolled and current and rolled.id==current.id then rolled=nil end
+end
+local left=(S.getData() and tonumber(S.getData().crestTokens)) or tokens-1
+if rolled and F.crestAccept(hero.role,rolled,current) then
+local kok,kres=F.invokeRemote("Crest","keep")
+local kgood,kmsg=F.responseState(kok,kres)
+F.setCrestStatus(hero.name.." ("..hero.role..") crest "..rolled.name.." r"..rolled.r..(kgood and" kept"or" keep rejected: "..kmsg)..", rolls "..farm.crestRolls..", tokens "..left)
+return kgood,kmsg
+end
+F.setCrestStatus(hero.name.." ("..hero.role..") rolled "..(rolled and (rolled.name.." r"..rolled.r) or "unknown")..", below target, rolls "..farm.crestRolls..", tokens "..left)
+return true,"reroll"
+end
+function F.startCrestsLoop()
+if F.farmLoops.crests then return end
+F.farmLoops.crests=true
+task.spawn(function()
+local errors=0
+while S.alive and farm.crests do
+local data=S.getData()
+local tokens=data and tonumber(data.crestTokens) or 0
+if tokens<=farm.crestReserve then
+F.setCrestStatus("crests paused, tokens "..tokens.." at reserve "..farm.crestReserve..", rechecking")
+if not F.waitWhile(60,"crests") then break end
+else
+local team=F.crestTeamOrder(data)
+local target=nil
+for _,hero in ipairs(team) do
+local cur=F.currentCrest(data,hero.id)
+if not (cur and cur.r>=farm.crestMinR and F.crestRoleFit(hero.role,cur)) then
+target=hero
+break
+end
+end
+if not target then
+F.setCrestStatus("crests done, team at minimum rarity, tokens "..tokens)
+if not F.waitWhile(60,"crests") then break end
+else
+local cur=F.currentCrest(data,target.id)
+F.setCrestStatus(target.name.." ("..target.role..") current "..(cur and (cur.name.." r"..cur.r) or "none")..", rolling, tokens "..tokens)
+local ok,msg=F.crestRollOnce(target)
+if ok then
+errors=0
+else
+if msg=="reserve" then
+if not F.waitWhile(60,"crests") then break end
+else
+errors=errors+1
+if errors>=3 then
+F.setCrestStatus("crests stopped after 3 errors: "..tostring(msg))
+farm.crests=false
+if UI.crestsToggle then UI.crestsToggle.set(false) end
+break
+end
+end
+end
+if not F.waitWhile(1.5+math.random()*1.5,"crests") then break end
+end
+end
+end
+F.farmLoops.crests=false
+end)
+end
 function F.setCardStatus(a,b)
 if UI.cardStatus[a]then
 UI.cardStatus[a].Text=b
@@ -3493,10 +3682,71 @@ F.setCardStatus("bosses",a and"World Boss fight joined"or("World Boss rejected: 
 F.refreshFarmStatus("world boss "..(a and"joined"or("rejected: "..e)))
 return a
 end
+function F.secretBossCheck(force)
+if not force and os.clock()-(farm.secretLastCheck or 0)<30 then
+return farm.secretActive
+end
+farm.secretLastCheck=os.clock()
+local active=false
+local ok,res=F.invokeRemote("Secret","view")
+if ok and type(res)=="table" then
+local st=string.lower(tostring(res.state or res.status or ""))
+if st=="active" or st=="available" or st=="open" or st=="fight" or res.active==true or res.available==true then
+active=true
+end
+if st=="defeated" or st=="gone" or st=="closed" or st=="inactive" or res.defeated==true then
+active=false
+end
+end
+if not active then
+pcall(function()
+local pg=game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if pg then
+for _,obj in ipairs(pg:GetDescendants()) do
+if obj:IsA("TextLabel") and obj.Visible then
+local t=string.upper(obj.Text or "")
+if string.find(t,"SECRET BOSS",1,true) and (string.find(t,"ACTIVE",1,true) or string.find(t,"AVAILABLE",1,true) or string.find(t,"APPEARED",1,true)) then
+active=true
+break
+end
+end
+end
+end
+end)
+end
+farm.secretActive=active
+if active then
+F.setCardStatus("bosses","SECRET BOSS ACTIVE priority")
+end
+return active
+end
 function F.startSecretOnce()
+if os.clock()<(farm.secretBackoffUntil or 0) then
+F.setCardStatus("bosses","Secret Boss backoff, retry soon")
+return false
+end
+local readable,inRaid=F.inRaidNow()
+if readable and inRaid then
+farm.secretQueued=true
+F.setCardStatus("bosses","SECRET BOSS ACTIVE priority, queued after raid")
+F.refreshFarmStatus("secret boss queued after raid")
+return false
+end
+farm.secretQueued=false
+farm.secretLastTry=os.clock()
 local d,b=F.invokeRemote("Secret","fight")
 local a,c=F.responseState(d,b)
-F.setCardStatus("bosses",a and"Secret Boss fight joined"or("Secret Boss rejected: "..c))
+if a then
+farm.secretRejects=0
+farm.secretActive=true
+else
+farm.secretRejects=(farm.secretRejects or 0)+1
+if farm.secretRejects>=3 then
+farm.secretBackoffUntil=os.clock()+120
+farm.secretRejects=0
+end
+end
+F.setCardStatus("bosses",a and"SECRET BOSS ACTIVE priority, fight joined"or("Secret Boss rejected: "..c))
 F.refreshFarmStatus("secret boss "..(a and"joined"or("rejected: "..c)))
 return a
 end
@@ -3580,6 +3830,7 @@ F.farmLoops[a]=false
 end)
 end
 F.priorityModes={
+{flag="secretBoss",label="Secret Boss",cooldown=45,action=function()F.startSecretOnce()end},
 {flag="worldBoss",label="World Boss",cooldown=240,action=function()F.startWorldBossOnce()end},
 {flag="guildBoss",label="Guild Boss",cooldown=300,action=function()F.startGuildOnce()end},
 {flag="elemRush",label="Elemental Rush",cooldown=180,action=function()F.startElemOnce()end},
@@ -3608,6 +3859,7 @@ if F.resting()then
 F.setCardStatus("priority","Resting after losses")
 else
 local a=nil
+local secretOn=(farm.secretBoss or farm.recommended) and F.secretBossCheck(false)
 local recReady=true
 if farm.recommended then
 local _,_,_,rdy=F.recPhase(S.getData())
@@ -3618,7 +3870,13 @@ local c=farm[b.flag]
 if b.flag=="storyPriority"then
 c=farm.storyMode~=false
 end
-if farm.recommended and not recReady and b.flag~="storyPriority" then
+if farm.recommended and not recReady and b.flag~="storyPriority" and b.flag~="secretBoss" then
+c=false
+end
+if secretOn and b.flag~="secretBoss" then
+c=false
+end
+if b.flag=="secretBoss" and not secretOn and not farm.secretBoss then
 c=false
 end
 local cd=b.cooldown
@@ -3631,7 +3889,7 @@ end
 end
 if a then
 F.priorityLast[a.flag]=os.clock()
-F.setCardStatus("priority","Running "..a.label)
+F.setCardStatus("priority",a.flag=="secretBoss" and "SECRET BOSS ACTIVE priority" or ("Running "..a.label))
 F.refreshFarmStatus("priority: "..a.label)
 pcall(a.action)
 else
@@ -4135,8 +4393,50 @@ F.setUpgradeStatus("gear +5 auto off")
 end
 end)
 S.note(UI.upgradesCard,"Level 80 awakens heroes at 60, then levels to 80. Consumes scrolls, duplicates, or gear materials. Manual-only, never enabled by Auto All.",246,42)
+UI.crestsCard=S.card(UI.farmRight,UDim2.new(1,0,0,330),UDim2.new(0,0,0,0))
+UI.crestsCard.LayoutOrder=11
+S.cardHeader(UI.crestsCard,"Crests")
+UI.cardStatus.crests=S.statusBlock(UI.crestsCard,56)
+S.toggleRowLabel(UI.crestsCard,"Auto Crests",112)
+UI.crestsToggle=S.toggle(UI.crestsCard,UDim2.new(1,-18,0,130),false,
+function(a)
+farm.crests=a
+if a then
+F.setCrestStatus("crests auto on, checking team")
+F.startCrestsLoop()
+else
+F.setCrestStatus("crests auto off")
+end
+end)
+UI.crestMinButton=S.field(UI.crestsCard,"Minimum Rarity","Legendary",156)
+UI.crestReserveButton=S.field(UI.crestsCard,"Token Reserve","0",222)
+UI.bindDropdown(UI.crestMinButton,
+function()return{"Legendary","Mythic","Secret"}end,
+function()return farm.crestMinR>=5 and"Secret"or farm.crestMinR>=4 and"Mythic"or"Legendary"end,
+function(_,a)
+farm.crestMinR=a=="Secret"and 5 or a=="Mythic"and 4 or 3
+F.setCrestStatus("crest minimum "..a)
+end)
+UI.bindDropdown(UI.crestReserveButton,
+function()return{"0","100","500"}end,
+function()return tostring(farm.crestReserve)end,
+function(_,a)
+farm.crestReserve=tonumber(a)or 0
+end)
+UI.crestRollButton=S.button(UI.crestsCard,"Roll Crest for Carry",
+UDim2.new(1,-36,0,42),UDim2.new(0,18,0,288))
+S.connect(UI.crestRollButton.MouseButton1Click,function()
+task.spawn(function()
+local team=F.crestTeamOrder(S.getData())
+if team[1] then
+F.crestRollOnce(team[1])
+else
+F.setCrestStatus("crests: no team readable")
+end
+end)
+end)
 UI.sessionCard=S.card(UI.farmRight,UDim2.new(1,0,0,218),UDim2.new(0,0,0,0))
-UI.sessionCard.LayoutOrder=11
+UI.sessionCard.LayoutOrder=12
 S.cardHeader(UI.sessionCard,"Session")
 UI.cardStatus.session=S.statusBlock(UI.sessionCard,56)
 S.toggleRowLabel(UI.sessionCard,"Auto Battle",112)
@@ -4282,7 +4582,7 @@ UI.secretToggle=S.toggle(UI.bossesCard,UDim2.new(1,-18,0,218),false,
 function(a)
 farm.secretBoss=a
 if a then
-F.startModeLoop("secretBoss",60,180,F.startSecretOnce)
+F.startModeLoop("secretBoss",30,60,function() if F.secretBossCheck(true) or farm.secretBoss then F.startSecretOnce() end end)
 end
 F.refreshFarmStatus()
 end)
@@ -4472,7 +4772,7 @@ end
 local data=S.getData()
 local gems=data and tonumber(data.gems) or 0
 local phase,power,minLv,avgLv,ready,reason=F.recPhase(data)
-local activity=farm.recActivity or "checking"
+local activity=farm.secretActive and "SECRET BOSS ACTIVE priority" or (farm.recActivity or "checking")
 local nextStep
 local backoffLeft=math.ceil((farm.recBackoffUntil or 0)-os.clock())
 if backoffLeft>0 then
@@ -4549,6 +4849,12 @@ if state then F.startDupe5Loop() end
 farm.gear5=state
 if UI.gear5Toggle then UI.gear5Toggle.set(state) end
 if state then F.startGear5Loop() end
+farm.crests=state
+if UI.crestsToggle then UI.crestsToggle.set(state) end
+if state then F.startCrestsLoop() end
+farm.secretBoss=state
+if UI.secretToggle then UI.secretToggle.set(state) end
+if state then F.startModeLoop("secretBoss",30,60,function() if F.secretBossCheck(true) or farm.secretBoss then F.startSecretOnce() end end) end
 farm.retryDefeat=state
 if UI.retryToggle then UI.retryToggle.set(state) end
 farm.useRevive=false
@@ -4586,6 +4892,7 @@ end
 end
 end
 end)
+F.secretBossCheck(false)
 local phase,_,_,_,ready=F.recPhase(data)
 if fell and not farm.recFellCounted then
 farm.recFellCounted=true
@@ -4693,6 +5000,8 @@ farm.dupe5=false
 if UI.dupe5Toggle then UI.dupe5Toggle.set(false)end
 farm.gear5=false
 if UI.gear5Toggle then UI.gear5Toggle.set(false)end
+farm.crests=false
+if UI.crestsToggle then UI.crestsToggle.set(false)end
 farm.priority=false
 UI.priorityToggle.set(false)
 farm.elemRush=false
@@ -4916,6 +5225,8 @@ local banners=F.bannerList()
 setText(UI.bannerButton,banners[farm.bannerIndex]and banners[farm.bannerIndex].name or"Standard")
 setText(UI.gemFloorButton,farm.gemFloor)
 setText(UI.slot4Button,farm.slot4)
+setText(UI.crestMinButton,farm.crestMinR>=5 and"Secret"or farm.crestMinR>=4 and"Mythic"or"Legendary")
+setText(UI.crestReserveButton,farm.crestReserve)
 if farm.elemBoss=="None"then farm.elemBoss=nil end
 if farm.rushBoss=="None"then farm.rushBoss=nil end
 setText(UI.elemBossButton,farm.elemBoss or"None")
@@ -4942,7 +5253,7 @@ end
 local map={
 raid=UI.raidToggle,summon=UI.summonToggle,claim=UI.claimToggle,hatch=UI.hatchToggle,
 bestHeroes=UI.bestHeroToggle,bestPet=UI.bestPetToggle,bestGear=UI.bestGearToggle,
-level80=UI.level80Toggle,dupe5=UI.dupe5Toggle,gear5=UI.gear5Toggle,battle=UI.battleToggle,
+level80=UI.level80Toggle,dupe5=UI.dupe5Toggle,gear5=UI.gear5Toggle,crests=UI.crestsToggle,battle=UI.battleToggle,
 afk=UI.afkToggle,priority=UI.priorityToggle,elemRush=UI.elemToggle,elemUseKeys=UI.elemKeysToggle,
 bossRush=UI.rushToggle,worldBoss=UI.worldBossToggle,guildBoss=UI.guildToggle,
 secretBoss=UI.secretToggle,specials=UI.specialsToggle,gearAbilities=UI.gearAbilitiesToggle,
@@ -5095,7 +5406,7 @@ rightOrder=F.farmGroup(UI.farmRight,"Battle",
 rightOrder=F.farmGroup(UI.farmRight,"Summon and Rewards",
 {UI.summonCard,UI.rewardsCard},false,rightOrder)
 rightOrder=F.farmGroup(UI.farmRight,"Equip and Upgrades",
-{UI.equipCard,UI.upgradesCard},false,rightOrder)
+{UI.equipCard,UI.upgradesCard,UI.crestsCard},false,rightOrder)
 rightOrder=F.farmGroup(UI.farmRight,"Session",
 {UI.sessionCard},false,rightOrder)
 if autoName then
