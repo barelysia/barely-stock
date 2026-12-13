@@ -31,18 +31,18 @@ Duration=5,
 end)
 end
 local C={
-window=Color3.fromRGB(10,10,12),
-sidebar=Color3.fromRGB(17,17,20),
-card=Color3.fromRGB(26,26,30),
-cardAlt=Color3.fromRGB(32,32,37),
-border=Color3.fromRGB(46,46,54),
-text=Color3.fromRGB(245,245,248),
-muted=Color3.fromRGB(150,150,160),
-accent=Color3.fromRGB(232,179,75),
-green=Color3.fromRGB(120,220,160),
+window=Color3.fromRGB(10,10,10),
+sidebar=Color3.fromRGB(13,13,13),
+card=Color3.fromRGB(17,17,17),
+cardAlt=Color3.fromRGB(30,30,32),
+border=Color3.fromRGB(38,38,38),
+text=Color3.fromRGB(242,242,242),
+muted=Color3.fromRGB(138,138,138),
+accent=Color3.fromRGB(242,242,242),
+green=Color3.fromRGB(111,214,138),
 red=Color3.fromRGB(255,110,110),
-toggleOff=Color3.fromRGB(52,52,60),
-knobOff=Color3.fromRGB(170,170,178),
+toggleOff=Color3.fromRGB(27,27,27),
+knobOff=Color3.fromRGB(207,207,207),
 }
 local function new(a,d,b)
 local c=Instance.new(a)
@@ -73,7 +73,7 @@ Position=h,
 Text=e,
 TextSize=a or 14,
 TextColor3=c or C.text,
-Font=g and Enum.Font.GothamBold or Enum.Font.Gotham,
+Font=g and Enum.Font.GothamSSm or Enum.Font.GothamMedium,
 TextXAlignment=d or Enum.TextXAlignment.Left,
 TextYAlignment=Enum.TextYAlignment.Center,
 TextTruncate=Enum.TextTruncate.AtEnd,
@@ -92,35 +92,41 @@ return a
 end
 function S.button(a,c,d,e)
 local b=new("TextButton",{
-BackgroundColor3=C.cardAlt,
+BackgroundColor3=Color3.fromRGB(22,22,22),
 BorderSizePixel=0,
 Size=d,
 Position=e,
 Text=c,
-TextSize=14,
-TextColor3=C.text,
-Font=Enum.Font.GothamBold,
+TextSize=13,
+TextColor3=Color3.fromRGB(232,232,232),
+Font=Enum.Font.GothamMedium,
 AutoButtonColor=true,
 },a)
-S.corner(b,10)
+S.corner(b,8)
 S.stroke(b)
 return b
 end
 function S.cardHeader(a,b)
 local c=new("Frame",{
-BackgroundColor3=C.accent,
+BackgroundColor3=Color3.fromRGB(23,23,23),
 BorderSizePixel=0,
-Size=UDim2.new(0,4,0,16),
-Position=UDim2.new(0,18,0,15),
+Size=UDim2.new(1,0,0,48),
+Position=UDim2.new(0,0,0,0),
 },a)
-S.corner(c,2)
-S.label(a,b,UDim2.new(1,-54,0,24),
-UDim2.new(0,32,0,11),15,C.text,true)
+S.corner(c,12)
 new("Frame",{
-BackgroundColor3=C.border,
+BackgroundColor3=Color3.fromRGB(23,23,23),
 BorderSizePixel=0,
-Size=UDim2.new(1,-36,0,1),
-Position=UDim2.new(0,18,0,45),
+Size=UDim2.new(1,0,0,14),
+Position=UDim2.new(0,0,0,34),
+},a)
+S.label(a,b,UDim2.new(1,-36,0,48),
+UDim2.new(0,18,0,0),14,C.text,true)
+new("Frame",{
+BackgroundColor3=Color3.fromRGB(42,42,42),
+BorderSizePixel=0,
+Size=UDim2.new(1,0,0,1),
+Position=UDim2.new(0,0,0,48),
 },a)
 end
 function S.statusBlock(b,y)
@@ -153,8 +159,8 @@ if a:IsA("TextButton")then
 a:Destroy()
 end
 end
-local f=40
-local a=math.min(#h*f,240)
+local f=44
+local a=math.min(#h*f,264)
 local e=j.AbsolutePosition
 local c=j.AbsoluteSize
 local i=UI.dropdownOverlay.AbsoluteSize
@@ -172,8 +178,8 @@ BackgroundColor3=d and C.cardAlt or C.card,
 BorderSizePixel=0,
 Size=UDim2.new(1,0,0,f),
 Text="   "..b..(d and"   (selected)"or""),
-TextSize=14,
-TextColor3=d and C.accent or C.text,
+TextSize=13,
+TextColor3=C.text,
 Font=d and Enum.Font.GothamBold or Enum.Font.Gotham,
 TextXAlignment=Enum.TextXAlignment.Left,
 TextTruncate=Enum.TextTruncate.AtEnd,
@@ -210,12 +216,12 @@ function S.field(a,b,d,y)
 S.label(a,b,UDim2.new(1,-36,0,18),
 UDim2.new(0,18,0,y),13,C.text,false)
 local c=new("TextButton",{
-BackgroundColor3=C.window,
+BackgroundColor3=Color3.fromRGB(15,15,15),
 BorderSizePixel=0,
-Size=UDim2.new(1,-36,0,40),
+Size=UDim2.new(1,-36,0,44),
 Position=UDim2.new(0,18,0,y+22),
 Text="   "..d,
-TextSize=14,
+TextSize=13,
 TextColor3=C.text,
 Font=Enum.Font.Gotham,
 TextXAlignment=Enum.TextXAlignment.Left,
@@ -224,7 +230,7 @@ AutoButtonColor=true,
 },a)
 S.corner(c,9)
 S.stroke(c)
-S.label(c,"v",UDim2.new(0,24,1,0),UDim2.new(1,-30,0,0),
+S.label(c,"\u{2304}",UDim2.new(0,24,1,0),UDim2.new(1,-30,0,0),
 13,C.muted,true,Enum.TextXAlignment.Center)
 return c
 end
@@ -245,33 +251,34 @@ function S.toggle(h,j,g,d)
 local b=new("TextButton",{
 BackgroundColor3=C.toggleOff,
 BorderSizePixel=0,
-Size=UDim2.new(0,66,0,34),
+Size=UDim2.new(0,68,0,30),
 Position=j,
 AnchorPoint=Vector2.new(1,0.5),
 Text="",
 AutoButtonColor=false,
 ZIndex=5,
 },h)
-S.corner(b,17)
+S.corner(b,15)
+S.stroke(b,Color3.fromRGB(43,43,43))
 local f=new("Frame",{
 Active=false,
 BackgroundColor3=C.knobOff,
 BorderSizePixel=0,
-Size=UDim2.new(0,28,0,28),
+Size=UDim2.new(0,24,0,24),
 Position=UDim2.new(0,3,0.5,0),
 AnchorPoint=Vector2.new(0,0.5),
 },b)
-S.corner(f,14)
+S.corner(f,12)
 local a=S.label(b,"OFF",UDim2.new(0,30,1,0),
 UDim2.new(1,-33,0,0),10,C.muted,true,Enum.TextXAlignment.Center)
 local c=g and true or false
 local function e()
 if c then
-b.BackgroundColor3=Color3.fromRGB(245,245,248)
-f.BackgroundColor3=Color3.fromRGB(10,10,12)
-f.Position=UDim2.new(1,-31,0.5,0)
+b.BackgroundColor3=Color3.fromRGB(255,255,255)
+f.BackgroundColor3=Color3.fromRGB(0,0,0)
+f.Position=UDim2.new(1,-27,0.5,0)
 a.Text="ON"
-a.TextColor3=Color3.fromRGB(10,10,12)
+a.TextColor3=Color3.fromRGB(0,0,0)
 a.Position=UDim2.new(0,3,0,0)
 else
 b.BackgroundColor3=C.toggleOff
@@ -813,7 +820,7 @@ BackgroundTransparency=1,
 BorderSizePixel=0,
 Size=UDim2.new(1,0,1,0),
 ScrollBarThickness=4,
-ScrollBarImageColor3=C.toggleOff,
+ScrollBarImageColor3=Color3.fromRGB(51,51,51),
 CanvasSize=UDim2.new(0,0,0,0),
 AutomaticCanvasSize=Enum.AutomaticSize.Y,
 ZIndex=91,
@@ -827,19 +834,19 @@ BackgroundColor3=C.window,
 BorderSizePixel=0,
 AnchorPoint=Vector2.new(0.5,0.5),
 Position=UDim2.new(0.5,0,0.5,0),
-Size=UDim2.new(0.94,0,0.88,0),
+Size=UDim2.new(0.74,0,0.87,0),
 ClipsDescendants=true,
 },UI.gui)
 S.corner(UI.window,14)
 S.stroke(UI.window)
 new("UISizeConstraint",{
-MaxSize=Vector2.new(1080,680),
-MinSize=Vector2.new(340,380),
+MaxSize=Vector2.new(1240,780),
+MinSize=Vector2.new(560,420),
 },UI.window)
 UI.sidebar=new("Frame",{
 BackgroundColor3=C.sidebar,
 BorderSizePixel=0,
-Size=UDim2.new(0,180,1,0),
+Size=UDim2.new(0.19,0,1,0),
 },UI.window)
 new("Frame",{
 BackgroundColor3=C.border,
@@ -848,33 +855,34 @@ Size=UDim2.new(0,1,1,0),
 Position=UDim2.new(1,-1,0,0),
 },UI.sidebar)
 UI.logoBox=new("Frame",{
-BackgroundColor3=C.cardAlt,
+BackgroundColor3=Color3.fromRGB(13,13,13),
 BorderSizePixel=0,
 Size=UDim2.new(0,38,0,38),
 Position=UDim2.new(0,16,0,16),
 },UI.sidebar)
 S.corner(UI.logoBox,10)
 S.stroke(UI.logoBox)
-S.label(UI.logoBox,"B",UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),
-20,C.accent,true,Enum.TextXAlignment.Center)
-S.label(UI.sidebar,"Barely Stock",UDim2.new(1,-70,0,22),
-UDim2.new(0,64,0,16),16,C.text,true)
-S.label(UI.sidebar,"by Barely AI",UDim2.new(1,-70,0,16),
-UDim2.new(0,64,0,38),11,C.muted,false)
+S.label(UI.logoBox,"\u{25C7}",UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),
+20,C.text,true,Enum.TextXAlignment.Center)
+S.label(UI.sidebar,"Barely Hub",UDim2.new(1,-70,0,22),
+UDim2.new(0,64,0,16),15,C.text,true)
+S.label(UI.sidebar,"by barelysia",UDim2.new(1,-70,0,16),
+UDim2.new(0,64,0,38),10,C.muted,false)
 UI.content=new("Frame",{
 BackgroundTransparency=1,
-Size=UDim2.new(1,-180,1,0),
-Position=UDim2.new(0,180,0,0),
+Size=UDim2.new(0.81,0,1,0),
+Position=UDim2.new(0.19,0,0,0),
 },UI.window)
 UI.titleGlyph=new("Frame",{
 BackgroundColor3=C.accent,
 BorderSizePixel=0,
 Size=UDim2.new(0,5,0,22),
 Position=UDim2.new(0,22,0,20),
+Visible=false,
 },UI.content)
 S.corner(UI.titleGlyph,2)
 UI.pageTitle=S.label(UI.content,"Home",UDim2.new(1,-110,0,34),
-UDim2.new(0,38,0,14),24,C.text,true)
+UDim2.new(0,20,0,15),20,C.text,true)
 UI.hideButton=S.button(UI.content,"Hide",UDim2.new(0,64,0,36),
 UDim2.new(1,-84,0,14))
 UI.pages={}
@@ -889,7 +897,7 @@ b.Visible=a==c
 end
 for d,b in pairs(UI.tabButtons)do
 local a=d==c
-b.button.BackgroundColor3=a and C.cardAlt or C.sidebar
+b.button.BackgroundColor3=a and C.cardAlt or Color3.fromRGB(13,13,13)
 b.bar.Visible=a
 b.text.TextColor3=a and C.text or C.muted
 b.dot.BackgroundColor3=a and C.accent or C.muted
@@ -898,18 +906,18 @@ end
 UI.tabNames={"Home","Stock","Farm","Monitor","Settings"}
 for c,a in ipairs(UI.tabNames)do
 local b=new("TextButton",{
-BackgroundColor3=C.sidebar,
+BackgroundColor3=Color3.fromRGB(13,13,13),
 BorderSizePixel=0,
-Size=UDim2.new(1,-20,0,44),
-Position=UDim2.new(0,10,0,78+(c-1)*52),
+Size=UDim2.new(1,-20,0,42),
+Position=UDim2.new(0,10,0,78+(c-1)*46),
 Text="",
 AutoButtonColor=false,
 },UI.sidebar)
-S.corner(b,10)
+S.corner(b,8)
 local d=new("Frame",{
 BackgroundColor3=C.text,
 BorderSizePixel=0,
-Size=UDim2.new(0,3,0,22),
+Size=UDim2.new(0,3,0,18),
 Position=UDim2.new(0,0,0.5,0),
 AnchorPoint=Vector2.new(0,0.5),
 Visible=false,
@@ -918,21 +926,21 @@ S.corner(d,2)
 local e=new("Frame",{
 BackgroundColor3=C.muted,
 BorderSizePixel=0,
-Size=UDim2.new(0,7,0,7),
+Size=UDim2.new(0,0,0,0),
 Position=UDim2.new(0,16,0.5,0),
 AnchorPoint=Vector2.new(0,0.5),
 },b)
 S.corner(e,4)
-local f=S.label(b,a,UDim2.new(1,-40,1,0),
-UDim2.new(0,34,0,0),15,C.muted,true)
+local f=S.label(b,a,UDim2.new(1,-28,1,0),
+UDim2.new(0,16,0,0),13,C.muted,true)
 UI.tabButtons[a]={button=b,bar=d,text=f,dot=e}
 S.connect(b.MouseButton1Click,function()
 UI.showTab(a)
 end)
 local g=new("Frame",{
 BackgroundTransparency=1,
-Size=UDim2.new(1,-36,1,-76),
-Position=UDim2.new(0,18,0,62),
+Size=UDim2.new(1,-40,1,-84),
+Position=UDim2.new(0,20,0,64),
 Visible=false,
 },UI.content)
 UI.pages[a]=g
@@ -1007,8 +1015,8 @@ Size=UDim2.new(0,56,0,56),
 Position=UDim2.new(0,24,0.5,-28),
 Text="B",
 TextSize=24,
-TextColor3=C.accent,
-Font=Enum.Font.GothamBold,
+TextColor3=C.text,
+Font=Enum.Font.GothamSSm,
 Visible=false,
 },UI.gui)
 S.corner(UI.reopen,14)
@@ -1017,10 +1025,17 @@ UI.makeDraggable(UI.reopen,UI.reopen,function()
 UI.window.Visible=true
 UI.reopen.Visible=false
 end)
-UI.watermark=S.label(UI.gui,"Barely Stock | Anime Pixel Legends",
-UDim2.new(0,320,0,22),UDim2.new(0,14,1,-34),13,
-Color3.fromRGB(220,220,228),false)
-UI.watermark.TextStrokeTransparency=0.4
+UI.watermarkBar=new("Frame",{
+BackgroundColor3=Color3.fromRGB(0,0,0),
+BackgroundTransparency=0.12,
+BorderSizePixel=0,
+Size=UDim2.new(0,340,0,34),
+Position=UDim2.new(0,12,1,-46),
+},UI.gui)
+S.corner(UI.watermarkBar,8)
+UI.watermark=S.label(UI.watermarkBar,"Barely Hub | Anime Pixel Legends",
+UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
+Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
 S.connect(UI.hideButton.MouseButton1Click,function()
 UI.window.Visible=false
 UI.reopen.Visible=true
@@ -1031,12 +1046,12 @@ BackgroundTransparency=1,
 BorderSizePixel=0,
 Size=UDim2.new(1,0,1,0),
 ScrollBarThickness=4,
-ScrollBarImageColor3=C.toggleOff,
+ScrollBarImageColor3=Color3.fromRGB(51,51,51),
 CanvasSize=UDim2.new(0,0,0,0),
 AutomaticCanvasSize=Enum.AutomaticSize.Y,
 },UI.home)
 new("UIListLayout",{
-Padding=UDim.new(0,16),
+Padding=UDim.new(0,12),
 SortOrder=Enum.SortOrder.LayoutOrder,
 },UI.homeScroll)
 UI.accountCard=S.card(UI.homeScroll,UDim2.new(1,-8,0,148),UDim2.new(0,0,0,0))
@@ -1133,7 +1148,7 @@ BorderSizePixel=0,
 Size=UDim2.new(1,0,1,-48),
 Position=UDim2.new(0,0,0,48),
 ScrollBarThickness=4,
-ScrollBarImageColor3=C.toggleOff,
+ScrollBarImageColor3=Color3.fromRGB(51,51,51),
 CanvasSize=UDim2.new(0,0,0,0),
 AutomaticCanvasSize=Enum.AutomaticSize.Y,
 },UI.stock)
@@ -1368,7 +1383,7 @@ S.label(UI.settingsCard,"Watermark",UDim2.new(1,-130,0,30),
 UDim2.new(0,18,0,56),15,C.text,false)
 UI.watermarkToggle=S.toggle(UI.settingsCard,UDim2.new(1,-18,0,71),true,
 function(a)
-UI.watermark.Visible=a
+UI.watermarkBar.Visible=a
 end)
 UI.hideMenuButton=S.button(UI.settingsCard,"Hide Menu",
 UDim2.new(1,-36,0,44),UDim2.new(0,18,0,104))
@@ -1408,28 +1423,28 @@ BackgroundTransparency=1,
 BorderSizePixel=0,
 Size=UDim2.new(1,0,1,0),
 ScrollBarThickness=4,
-ScrollBarImageColor3=C.toggleOff,
+ScrollBarImageColor3=Color3.fromRGB(51,51,51),
 CanvasSize=UDim2.new(0,0,0,0),
 AutomaticCanvasSize=Enum.AutomaticSize.Y,
 },UI.farmPage)
 UI.farmLeft=new("Frame",{
 BackgroundTransparency=1,
-Size=UDim2.new(0.5,-7,0,0),
+Size=UDim2.new(0.5,-6,0,0),
 Position=UDim2.new(0,0,0,0),
 AutomaticSize=Enum.AutomaticSize.Y,
 },UI.farmScroll)
 new("UIListLayout",{
-Padding=UDim.new(0,14),
+Padding=UDim.new(0,12),
 SortOrder=Enum.SortOrder.LayoutOrder,
 },UI.farmLeft)
 UI.farmRight=new("Frame",{
 BackgroundTransparency=1,
-Size=UDim2.new(0.5,-7,0,0),
-Position=UDim2.new(0.5,7,0,0),
+Size=UDim2.new(0.5,-6,0,0),
+Position=UDim2.new(0.5,6,0,0),
 AutomaticSize=Enum.AutomaticSize.Y,
 },UI.farmScroll)
 new("UIListLayout",{
-Padding=UDim.new(0,14),
+Padding=UDim.new(0,12),
 SortOrder=Enum.SortOrder.LayoutOrder,
 },UI.farmRight)
 local farm={
