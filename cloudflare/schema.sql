@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS accounts (
+  account TEXT PRIMARY KEY,
+  snapshot TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS icons (
+  asset_id TEXT PRIMARY KEY,
+  bytes BLOB NOT NULL
+);

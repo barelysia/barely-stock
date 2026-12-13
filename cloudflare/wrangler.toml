@@ -1,0 +1,15 @@
+# Barely Stock Monitor on Cloudflare Workers.
+# Deploy with: npx wrangler deploy
+# The STOCK_TOKEN is a Worker secret, never put it in this file.
+# Set it with: npx wrangler secret put STOCK_TOKEN
+
+name = "barely-stock"
+main = "worker.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "barely-stock"
+# REPLACE_ME: paste the database_id that `npx wrangler d1 create barely-stock`
+# prints (or copy it from the Cloudflare dashboard, Storage & Databases, D1).
+database_id = "aec763e1-6ce5-4f94-9467-1066d81e74cf"
