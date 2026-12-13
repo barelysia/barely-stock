@@ -1399,7 +1399,7 @@ end
 end)
 UI.runStage("monitor",function()
 UI.monitor=UI.pages.Monitor
-UI.monitorCard=S.card(UI.monitor,UDim2.new(1,0,0,392),UDim2.new(0,0,0,0))
+UI.monitorCard=S.card(UI.monitor,UDim2.new(1,0,0,520),UDim2.new(0,0,0,0))
 S.label(UI.monitorCard,"Dashboard Sync",UDim2.new(1,-36,0,26),
 UDim2.new(0,18,0,14),17,C.text,true)
 UI.monitorSite=S.label(UI.monitorCard,
@@ -1411,13 +1411,31 @@ UI.monitorStatus=S.label(UI.monitorCard,"Status: Waiting token",
 UDim2.new(1,-36,0,20),UDim2.new(0,18,0,106),13,C.muted,false)
 UI.monitorDetail=S.label(UI.monitorCard,"Account: "..LocalPlayer.Name.." | Last sync: never",
 UDim2.new(1,-36,0,20),UDim2.new(0,18,0,128),12,C.muted,false)
+S.label(UI.monitorCard,"Website URL",
+UDim2.new(1,-36,0,18),UDim2.new(0,18,0,152),12,C.muted,false)
+UI.urlBox=new("TextBox",{
+BackgroundColor3=C.window,
+BorderSizePixel=0,
+Size=UDim2.new(1,-36,0,42),
+Position=UDim2.new(0,18,0,174),
+Text="https://barely-stock.miftahul-huda14045.workers.dev",
+PlaceholderText="https://your-dashboard.workers.dev",
+TextSize=13,
+TextColor3=C.text,
+PlaceholderColor3=C.muted,
+Font=Enum.Font.Gotham,
+TextXAlignment=Enum.TextXAlignment.Left,
+ClearTextOnFocus=false,
+},UI.monitorCard)
+S.corner(UI.urlBox,10)
+S.stroke(UI.urlBox)
 S.label(UI.monitorCard,"Token (paste once, saved on this device)",
-UDim2.new(1,-36,0,18),UDim2.new(0,18,0,160),12,C.muted,false)
+UDim2.new(1,-36,0,18),UDim2.new(0,18,0,228),12,C.muted,false)
 UI.tokenBox=new("TextBox",{
 BackgroundColor3=C.window,
 BorderSizePixel=0,
 Size=UDim2.new(1,-36,0,42),
-Position=UDim2.new(0,18,0,182),
+Position=UDim2.new(0,18,0,250),
 Text="",
 PlaceholderText="Paste your STOCK_TOKEN",
 TextSize=14,
@@ -1430,16 +1448,18 @@ ClearTextOnFocus=false,
 S.corner(UI.tokenBox,10)
 S.stroke(UI.tokenBox)
 UI.monitorHelp=S.label(UI.monitorCard,
-"With the key loadstring this connects by itself. Without it, paste the token once and it auto-connects on every execute.",
-UDim2.new(1,-36,0,44),UDim2.new(0,18,0,234),12,C.muted,false)
+"Saved only on this device. Toggle on auto-connects every execute. With the key loadstring it connects by itself.",
+UDim2.new(1,-36,0,44),UDim2.new(0,18,0,302),12,C.muted,false)
 UI.monitorHelp.TextWrapped=true
 UI.monitorHelp.TextYAlignment=Enum.TextYAlignment.Top
 S.label(UI.monitorCard,"Interval: "..INTERVAL_SECONDS.." seconds, heartbeat at least every 60",
-UDim2.new(1,-170,0,36),UDim2.new(0,18,0,292),13,C.muted,false)
+UDim2.new(1,-36,0,20),UDim2.new(0,18,0,350),13,C.muted,false)
+UI.saveConnButton=S.button(UI.monitorCard,"Save Connection",
+UDim2.new(0.5,-24,0,42),UDim2.new(0,18,0,378))
 UI.sendNowButton=S.button(UI.monitorCard,"Send Now",
-UDim2.new(0,130,0,40),UDim2.new(1,-148,0,288))
+UDim2.new(0.5,-24,0,42),UDim2.new(0.5,6,0,378))
 UI.openSiteButton=S.button(UI.monitorCard,"Open Dashboard",
-UDim2.new(1,-36,0,40),UDim2.new(0,18,0,338))
+UDim2.new(1,-36,0,42),UDim2.new(0,18,0,432))
 S.req=(syn and syn.request)
 or(http and http.request)
 or http_request
@@ -1460,7 +1480,28 @@ end
 function S.trimToken(a)
 return(tostring(a or""):gsub("^%s+",""):gsub("%s+$",""))
 end
-function S.savedToken()
+S.monitorEnabled=nil
+function S.connFile()
+return "BarelyStockProfiles/monitor-connection.json"
+end
+function S.loadConnection()
+local data=nil
+pcall(function()
+if isfile and readfile and isfile(S.connFile())then
+data=HttpService:JSONDecode(readfile(S.connFile()))
+end
+end)
+if type(data)=="table"then
+if type(data.url)=="string"and data.url~=""then
+S.monitorUrl=data.url:gsub("/+$","")
+end
+if type(data.enabled)=="boolean"then
+S.monitorEnabled=data.enabled
+end
+if type(data.token)=="string"then
+return S.trimToken(data.token)
+end
+end
 local a=""
 pcall(function()
 if isfile and readfile and isfile("barely-hub-token.txt")then
@@ -1469,11 +1510,34 @@ end
 end)
 return S.trimToken(a)
 end
+function S.saveConnection()
+pcall(function()
+if not writefile then return end
+if makefolder and isfolder and not isfolder("BarelyStockProfiles")then
+makefolder("BarelyStockProfiles")
+end
+local tok=S.loaderToken~=""and S.loaderToken or S.trimToken(UI.tokenBox.Text)
+if tok==""then tok=S.savedTokenCache or""end
+writefile(S.connFile(),HttpService:JSONEncode({
+url=S.monitorUrl,
+token=tok,
+enabled=S.monitoring and true or false,
+}))
+end)
+end
+function S.savedToken()
+if S.savedTokenCache==nil then
+S.savedTokenCache=S.loadConnection()
+end
+return S.savedTokenCache
+end
 function S.saveToken(a)
 a=S.trimToken(a)
 if a==""then
 return
 end
+S.savedTokenCache=a
+S.saveConnection()
 pcall(function()
 if writefile then
 writefile("barely-hub-token.txt",a)
@@ -1497,11 +1561,14 @@ end
 function S.setDetail(a)
 UI.monitorDetail.Text="Account: "..LocalPlayer.Name.." | Last sync: "..a
 end
+S.savedTokenCache=S.loadConnection()
+UI.urlBox.Text=S.monitorUrl
 if S.loaderToken~=""then
 UI.tokenBox.Text=""
 UI.tokenBox.PlaceholderText="Connected via key loadstring"
 UI.tokenBox.TextEditable=false
-UI.monitorHelp.Text="Token supplied by your key loadstring. Monitoring starts automatically on execute."
+UI.monitorHelp.Text="Token supplied by your key loadstring and saved on this device. Toggle on auto-connects every execute."
+S.saveToken(S.loaderToken)
 else
 UI.tokenBox.Text=S.savedToken()
 end
@@ -1512,9 +1579,7 @@ S.setStatus("Waiting token",C.muted)
 S.setDetail("never")
 return false
 end
-if S.loaderToken==""then
 S.saveToken(h)
-end
 if not S.req then
 S.setStatus("No HTTP request function in this executor",C.red)
 S.notify("Barely Hub","No HTTP request function found in this executor.")
@@ -1571,6 +1636,8 @@ return false
 end
 function S.setMonitoring(b)
 S.monitoring=b and true or false
+S.monitorEnabled=S.monitoring
+S.saveConnection()
 S.monitorGen=S.monitorGen+1
 local g=S.monitorGen
 if UI.monitorToggle then
@@ -1609,6 +1676,33 @@ S.setMonitoring(true)
 end
 end
 end)
+local function applyUrlBox()
+local u=S.trimToken(UI.urlBox.Text):gsub("/+$","")
+if u:match("^https?://")then
+S.monitorUrl=u
+UI.urlBox.Text=u
+return true
+end
+UI.urlBox.Text=S.monitorUrl
+return false
+end
+S.connect(UI.urlBox.FocusLost,function()
+if applyUrlBox()then S.saveConnection()end
+end)
+S.connect(UI.saveConnButton.MouseButton1Click,function()
+if not applyUrlBox()then
+S.setStatus("Invalid website URL",C.red)
+return
+end
+local a=S.trimToken(UI.tokenBox.Text)
+if a~=""then S.saveToken(a)end
+S.saveConnection()
+S.setStatus("Saved on this device",C.green)
+S.notify("Barely Hub","Monitor connection saved on this device.")
+if S.monitoring then
+task.spawn(function()S.sendOnce(true)end)
+end
+end)
 S.connect(UI.sendNowButton.MouseButton1Click,function()
 task.spawn(function()
 S.sendOnce(true)
@@ -1620,8 +1714,10 @@ game:GetService("GuiService"):OpenBrowserWindow(S.monitorUrl)
 end)
 S.setStatus("Dashboard: "..S.monitorUrl,C.muted)
 end)
-if S.currentToken()~=""then
+if S.currentToken()~=""and S.monitorEnabled~=false then
 S.setMonitoring(true)
+elseif S.currentToken()~=""then
+S.setStatus("Off",C.muted)
 else
 S.setStatus("Waiting token",C.muted)
 end
@@ -4564,7 +4660,7 @@ end
 end
 data.elemBoss=farm.elemBoss or"None"
 data.rushBoss=farm.rushBoss or"None"
-return{name=name,version=1,farm=data,autoAll=UI.autoAllToggle and UI.autoAllToggle.get()or false}
+return{name=name,version=1,farm=data,autoAll=UI.autoAllToggle and UI.autoAllToggle.get()or false,monitor=S.monitoring and true or false}
 end
 function F.profileSave(name)
 name=tostring(name or""):gsub("^%s+",""):gsub("%s+$",""):sub(1,32)
@@ -4700,6 +4796,7 @@ raidPowerDiff=UI.powerDiffToggle,
 }
 for k,ref in pairs(map)do tog(ref,d[k])end
 if d.storyMode~=nil then F.applyStoryMode(d.storyMode,true)end
+if profile.monitor~=nil and S.setMonitoring then S.setMonitoring(profile.monitor)end
 F.refreshFarmStatus("profile loaded")
 end
 function F.profileLoad(name)
