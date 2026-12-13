@@ -1642,6 +1642,8 @@ summon=false,
 bestHeroes=false,
 bestPet=false,
 bestGear=false,
+slot4="Tank",
+recommended=false,
 level80=false,
 dupe5=false,
 gear5=false,
@@ -2162,6 +2164,12 @@ if not F.waitWhile(10,"summon")then
 break
 end
 elseif f<5000+farm.gemFloor then
+if farm.recommended then
+F.refreshFarmStatus("recommended: raid loop, gems "..f.." of 5000, summon spending active when ready")
+if not F.waitWhile(45,"summon")then
+break
+end
+else
 farm.summon=false
 if UI.summonToggle then
 UI.summonToggle.set(false)
@@ -2169,6 +2177,7 @@ end
 F.refreshFarmStatus("summon stopped, gems "..f
 .." below "..(5000+farm.gemFloor))
 break
+end
 else
 local d=F.bannerList()
 local e=d[math.min(farm.bannerIndex,#d)]or d[1]
@@ -2268,6 +2277,52 @@ return tonumber(a.dupes[b])or 0
 end
 return 0
 end
+F.roleKeywords={
+tank={"phantomknight","phantom knight","purewhite","pure-white","thousandblades","thousand blades","guardianoverseer","guardian overseer","shieldhero","shield hero","dragonsaint","dragon saint","wrathshield","wrath shield","unbreakable"},
+healer={"gangstar","silverprincess","silver princess","goddess","bankai","requiem","rejection","hairpin","healer","doctor","surgeon","medic","priest"},
+support={"scientist","kingdomofscience","kingdom of science","whitehawk","white hawk","wingofdarkness","wing of darkness","dragonscurse","dragon's curse","sleighbeggy"},
+}
+function F.heroRole(heroId)
+local Defs=F.requireModule("Shared.Defs")
+local name=tostring(heroId)
+local rarity=0
+local found=nil
+pcall(function()
+local def=Defs and type(Defs.Chars)=="table" and Defs.Chars[heroId] or nil
+if type(def)=="table" then
+name=tostring(def.name or name)
+if F.rarityValue then rarity=F.rarityValue(def.rarity or def.r) end
+for _,field in ipairs({"role","class","type","job","position","kind"}) do
+local v=def[field]
+if type(v)=="string" then
+local lv=string.lower(v)
+if string.find(lv,"tank",1,true) then found="tank" break end
+if string.find(lv,"heal",1,true) then found="healer" break end
+if string.find(lv,"support",1,true) then found="support" break end
+if string.find(lv,"dps",1,true) or string.find(lv,"damage",1,true) or string.find(lv,"fighter",1,true) or string.find(lv,"ranged",1,true) then found="dps" break end
+end
+end
+end
+end)
+if found then return found,name,rarity end
+local hay=string.lower(tostring(heroId).." "..name)
+for _,role in ipairs({"tank","healer","support"}) do
+for _,kw in ipairs(F.roleKeywords[role]) do
+if string.find(hay,kw,1,true) then return role,name,rarity end
+end
+end
+return "dps",name,rarity
+end
+function F.teamPower(data)
+local total=0
+if data and type(data.team)=="table" then
+local ranked=F.rankedHeroes(data)
+local byId={}
+for _,h in ipairs(ranked) do byId[h.id]=h.power end
+for _,id in ipairs(data.team) do total=total+(byId[id] or 0) end
+end
+return total
+end
 F.rankedHeroes=function(d)
 local c={}
 if not d or type(d.owned)~="table"then
@@ -2289,7 +2344,8 @@ if k and type(i)=="number"then
 h=i
 end
 end
-table.insert(c,{id=a,power=h,level=b,stars=f})
+local role,heroName,rarity=F.heroRole(a)
+table.insert(c,{id=a,power=h,level=b,stars=f,role=role,name=heroName,rarity=rarity})
 end
 for a in pairs(d.owned)do
 e(a)
@@ -2300,10 +2356,12 @@ e(a)
 end
 end
 table.sort(c,function(a,b)
-if a.power==b.power then
+local ra=(a.rarity or 0)*100000000+a.power
+local rb=(b.rarity or 0)*100000000+b.power
+if ra==rb then
 return a.id<b.id
 end
-return a.power>b.power
+return ra>rb
 end)
 return c
 end
@@ -2333,9 +2391,42 @@ F.farmBusy.heroes=false
 return
 end
 local g=math.min(F.teamSize(d),#c)
+local used={}
+local picks={}
+local function pickRole(role)
+for _,hero in ipairs(c) do
+if not used[hero.id] and hero.role==role then
+used[hero.id]=true
+table.insert(picks,{id=hero.id,role=role})
+return true
+end
+end
+return false
+end
+local function pickBest(label)
+for _,hero in ipairs(c) do
+if not used[hero.id] then
+used[hero.id]=true
+table.insert(picks,{id=hero.id,role=label or hero.role})
+return true
+end
+end
+return false
+end
+if g>=1 and not pickRole("dps") then pickBest("dps") end
+if g>=2 and not pickRole("support") then pickBest("support") end
+if g>=3 and not pickRole("healer") then pickBest("healer") end
+while #picks<g do
+local done=false
+if farm.slot4=="Tank" then done=pickRole("tank")
+elseif farm.slot4=="Damage" then done=pickRole("dps") end
+if not done and not pickBest() then break end
+end
 local a={}
-for i=1,g do
-a[i]=c[i].id
+local labels={}
+for i,pick in ipairs(picks) do
+a[i]=pick.id
+labels[i]=pick.id.." ("..pick.role..")"
 end
 local b={}
 if d and type(d.team)=="table"then
@@ -2353,7 +2444,7 @@ end
 end
 end
 if f then
-F.refreshFarmStatus("best heroes already equipped: "..table.concat(a,", "))
+F.refreshFarmStatus("best heroes already equipped: "..table.concat(labels,", "))
 else
 local e=F.getRemote("SetTeam")
 if not e then
@@ -2363,7 +2454,7 @@ local i,h=pcall(function()
 e:FireServer(a)
 end)
 if i then
-F.refreshFarmStatus("best heroes equipped: "..table.concat(a,", "))
+F.refreshFarmStatus("best heroes equipped: "..table.concat(labels,", "))
 else
 F.refreshFarmStatus("best heroes failed: "..tostring(h):sub(1,70))
 end
@@ -2487,6 +2578,7 @@ name=g,
 rarity=F.rarityValue(b.r),
 level=tonumber(b.l)or 0,
 value=d,
+stats=type(b.s)=="table" and b.s or {},
 })
 end
 end
@@ -2532,6 +2624,31 @@ end
 end
 return f,d,c
 end
+F.gearWeights={
+dps={atk=10,attack=10,crit=8,damage=8,dmg=8,power=4},
+tank={hp=10,health=10,def=9,defense=9,dodge=7,shield=7},
+healer={heal=12,healing=12,hp=5,health=5,energy=4},
+support={energy=10,speed=8,hp=5,health=5,haste=8},
+}
+function F.gearScore(entry,role)
+local weights=F.gearWeights[role] or F.gearWeights.dps
+local score=(entry.rarity or 0)*100000+(entry.level or 0)*1000
+if type(entry.stats)=="table" then
+for key,value in pairs(entry.stats) do
+if type(value)=="number" then
+local lk=string.lower(tostring(key))
+local w=weights[lk]
+if not w then
+for pattern,weight in pairs(weights) do
+if string.find(lk,pattern,1,true) then w=weight break end
+end
+end
+score=score+value*(w or 0.5)
+end
+end
+end
+return score
+end
 F.gearRejected={}
 F.lastGearSignature=nil
 function F.equipBestGear(n)
@@ -2569,13 +2686,21 @@ table.insert(q,a)
 end
 end
 local m={}
-local h=1
+local taken={}
 for _,b in ipairs(d)do
+local role=F.heroRole(b)
+local scored={}
+for _,entry in ipairs(q)do
+if not taken[tostring(entry.id)] then
+table.insert(scored,{entry=entry,score=F.gearScore(entry,role)})
+end
+end
+table.sort(scored,function(x,y)return x.score>y.score end)
 for c=1,2 do
-local a=q[h]
-if a then
-table.insert(m,{hero=b,slot=c,entry=a})
-h=h+1
+local pick=scored[c]
+if pick then
+taken[tostring(pick.entry.id)]=true
+table.insert(m,{hero=b,slot=c,entry=pick.entry,role=role})
 end
 end
 end
@@ -3476,7 +3601,7 @@ end
 F.refreshFarmStatus()
 end
 UI.storyCard=S.card(UI.farmLeft,UDim2.new(1,0,0,504),UDim2.new(0,0,0,0))
-UI.storyCard.LayoutOrder=3
+UI.storyCard.LayoutOrder=4
 S.cardHeader(UI.storyCard,"Story")
 UI.cardStatus.story=S.statusBlock(UI.storyCard,56)
 UI.storyModeButton=S.field(UI.storyCard,"Auto Story","Off",112)
@@ -3548,7 +3673,7 @@ S.connect(UI.startStoryButton.MouseButton1Click,function()
 task.spawn(F.startStoryOnce)
 end)
 UI.raidCard=S.card(UI.farmLeft,UDim2.new(1,0,0,344),UDim2.new(0,0,0,0))
-UI.raidCard.LayoutOrder=4
+UI.raidCard.LayoutOrder=5
 S.cardHeader(UI.raidCard,"Raid")
 UI.cardStatus.raid=S.statusBlock(UI.raidCard,56)
 S.toggleRowLabel(UI.raidCard,"Auto Raid",112)
@@ -3591,7 +3716,7 @@ function(a)
 farm.raidDiff=a
 end)
 UI.summonCard=S.card(UI.farmLeft,UDim2.new(1,0,0,330),UDim2.new(0,0,0,0))
-UI.summonCard.LayoutOrder=7
+UI.summonCard.LayoutOrder=8
 S.cardHeader(UI.summonCard,"Summon")
 UI.cardStatus.summon=S.statusBlock(UI.summonCard,56)
 S.toggleRowLabel(UI.summonCard,"Auto Summon x50",112)
@@ -3629,7 +3754,7 @@ function(_,a)
 farm.gemFloor=tonumber(a)or 0
 end)
 UI.rewardsCard=S.card(UI.farmLeft,UDim2.new(1,0,0,282),UDim2.new(0,0,0,0))
-UI.rewardsCard.LayoutOrder=8
+UI.rewardsCard.LayoutOrder=9
 S.cardHeader(UI.rewardsCard,"Rewards")
 UI.cardStatus.rewards=S.statusBlock(UI.rewardsCard,56)
 S.toggleRowLabel(UI.rewardsCard,"Auto Claim",112)
@@ -3659,7 +3784,7 @@ local a=F.claimAll()
 F.refreshFarmStatus("claimed "..a.." checks")
 end)
 end)
-UI.equipCard=S.card(UI.farmRight,UDim2.new(1,0,0,452),UDim2.new(0,0,0,0))
+UI.equipCard=S.card(UI.farmRight,UDim2.new(1,0,0,518),UDim2.new(0,0,0,0))
 UI.equipCard.LayoutOrder=9
 S.cardHeader(UI.equipCard,"Equip Best")
 UI.cardStatus.equip=S.statusBlock(UI.equipCard,56)
@@ -3691,13 +3816,21 @@ F.startEquipLoop("bestGear",F.equipBestGear)
 end
 F.refreshFarmStatus()
 end)
+UI.slot4Button=S.field(UI.equipCard,"Slot 4 Role","Tank",246)
+UI.bindDropdown(UI.slot4Button,
+function()return{"Tank","Damage","Best Power"}end,
+function()return farm.slot4 end,
+function(_,optionLabel)
+farm.slot4=optionLabel
+F.refreshFarmStatus("slot 4 role "..farm.slot4)
+end)
 UI.equipHeroesButton=S.button(UI.equipCard,"Equip Best Heroes Now",
-UDim2.new(1,-36,0,42),UDim2.new(0,18,0,246))
+UDim2.new(1,-36,0,42),UDim2.new(0,18,0,312))
 UI.equipPetButton=S.button(UI.equipCard,"Equip Best Pet Now",
-UDim2.new(1,-36,0,42),UDim2.new(0,18,0,298))
+UDim2.new(1,-36,0,42),UDim2.new(0,18,0,364))
 UI.equipGearButton=S.button(UI.equipCard,"Equip Best Gear Now",
-UDim2.new(1,-36,0,42),UDim2.new(0,18,0,350))
-S.note(UI.equipCard,"Equip-best joins Auto All. Best gear puts the 2 best bag pieces on each team hero.",402,42)
+UDim2.new(1,-36,0,42),UDim2.new(0,18,0,416))
+S.note(UI.equipCard,"Team: DPS carry, support, healer, slot 4 choice. Gear scored by hero role, 2 pieces each.",468,42)
 S.connect(UI.equipHeroesButton.MouseButton1Click,function()
 task.spawn(F.equipBestHeroes)
 end)
@@ -3789,7 +3922,7 @@ end)
 return h
 end
 UI.priorityCard=S.card(UI.farmLeft,UDim2.new(1,0,0,226),UDim2.new(0,0,0,0))
-UI.priorityCard.LayoutOrder=2
+UI.priorityCard.LayoutOrder=3
 S.cardHeader(UI.priorityCard,"Mode Priority")
 UI.cardStatus.priority=S.statusBlock(UI.priorityCard,56)
 S.toggleRowLabel(UI.priorityCard,"First Ready Mode Wins",112)
@@ -3803,7 +3936,7 @@ F.refreshFarmStatus()
 end)
 S.note(UI.priorityCard,"Order: World Boss, Guild Boss, Elemental Rush, Boss Rush, Raid, Arena, Chapter Speedrun, Story. Enabled modes run one at a time in this order.",156,58)
 UI.elemCard=S.card(UI.farmLeft,UDim2.new(1,0,0,282),UDim2.new(0,0,0,0))
-UI.elemCard.LayoutOrder=5
+UI.elemCard.LayoutOrder=6
 S.cardHeader(UI.elemCard,"Elemental Rush")
 UI.cardStatus.elem=S.statusBlock(UI.elemCard,56)
 S.toggleRowLabel(UI.elemCard,"Auto Elemental Rush",112)
@@ -3830,7 +3963,7 @@ farm.elemUseKeys=a
 F.refreshFarmStatus()
 end)
 UI.rushCard=S.card(UI.farmLeft,UDim2.new(1,0,0,292),UDim2.new(0,0,0,0))
-UI.rushCard.LayoutOrder=6
+UI.rushCard.LayoutOrder=7
 S.cardHeader(UI.rushCard,"Boss Rush")
 UI.cardStatus.rush=S.statusBlock(UI.rushCard,56)
 S.toggleRowLabel(UI.rushCard,"Auto Boss Rush",112)
@@ -4061,6 +4194,103 @@ farm.raidPowerDiff=a
 F.refreshFarmStatus()
 end)
 S.note(UI.rotationCard,"Rotation cycles the Raid boss each start. Power difficulty picks NORMAL, NIGHTMARE, or ABYSS from team power.",200,40)
+UI.recommendedCard=S.card(UI.farmLeft,UDim2.new(1,0,0,282),UDim2.new(0,0,0,0))
+UI.recommendedCard.LayoutOrder=2
+S.cardHeader(UI.recommendedCard,"Recommended Setting")
+UI.cardStatus.recommended=S.statusBlock(UI.recommendedCard,56)
+S.toggleRowLabel(UI.recommendedCard,"Recommended AFK Preset",112)
+function F.recommendedStatus()
+if not farm.recommended then
+UI.cardStatus.recommended.Text="Off. One toggle: story bootstrap, raid loop, summon x50, upgrades, AFK."
+return
+end
+local data=S.getData()
+local gems=data and tonumber(data.gems) or 0
+local power=F.teamPower(data)
+local phase="Raid Loop"
+if power>0 and power<25000 then phase="Bootstrap Story"
+elseif gems>=5000 then phase="Summoning" end
+UI.cardStatus.recommended.Text=phase.." | power "..power.." | gems "..gems.." | pulls "..farm.summonPulls.." | summon spending ACTIVE, eat Taiyaki manually for +10% gems"
+end
+function F.applyRecommended(state)
+farm.recommended=state
+farm.battle=state
+if UI.battleToggle then UI.battleToggle.set(state) end
+F.fireSetting("auto",state)
+farm.storyPlan="Progress"
+F.applyStoryMode(state and true or false,true)
+farm.raid=state
+if UI.raidToggle then UI.raidToggle.set(state) end
+F.fireSetting("raidAuto",state)
+if state then
+farm.raidBoss="raid_gun"
+farm.raidDiff=1
+farm.bannerIndex=1
+farm.gemFloor=0
+if UI.raidBossButton then UI.raidBossButton.Text="   raid_gun" end
+if UI.raidDiffButton then UI.raidDiffButton.Text="   NORMAL" end
+if UI.bannerButton then UI.bannerButton.Text="   Standard" end
+if UI.gemFloorButton then UI.gemFloorButton.Text="   0" end
+F.startRaidLoop()
+end
+farm.priority=state
+if UI.priorityToggle then UI.priorityToggle.set(state) end
+if state then F.startPriorityLoop() end
+farm.claim=state
+if UI.claimToggle then UI.claimToggle.set(state) end
+if state then F.startClaimLoop() end
+farm.hatch=state
+if UI.hatchToggle then UI.hatchToggle.set(state) end
+if state then F.startHatchLoop() end
+farm.afk=state
+if UI.afkToggle then UI.afkToggle.set(state) end
+if state then F.startAfkLoop() end
+farm.bestHeroes=state
+if UI.bestHeroToggle then UI.bestHeroToggle.set(state) end
+if state then F.startEquipLoop("bestHeroes",function()F.equipBestHeroes()end) end
+farm.bestPet=state
+if UI.bestPetToggle then UI.bestPetToggle.set(state) end
+if state then F.startEquipLoop("bestPet",F.equipBestPet) end
+farm.bestGear=state
+if UI.bestGearToggle then UI.bestGearToggle.set(state) end
+if state then F.startEquipLoop("bestGear",F.equipBestGear) end
+farm.level80=state
+if UI.level80Toggle then UI.level80Toggle.set(state) end
+if state then F.startLevel80Loop() end
+farm.dupe5=state
+if UI.dupe5Toggle then UI.dupe5Toggle.set(state) end
+if state then F.startDupe5Loop() end
+farm.gear5=state
+if UI.gear5Toggle then UI.gear5Toggle.set(state) end
+if state then F.startGear5Loop() end
+farm.retryDefeat=state
+if UI.retryToggle then UI.retryToggle.set(state) end
+farm.useRevive=false
+if UI.reviveToggle then UI.reviveToggle.set(false) end
+if state then F.startRecoveryLoop() end
+farm.summon=state
+if UI.summonToggle then UI.summonToggle.set(state) end
+if state then F.startSummonLoop() end
+F.recommendedStatus()
+F.refreshFarmStatus(state and "Recommended preset ON, summon spending active, eat Taiyaki manually" or "Recommended preset off")
+if state and not F.farmLoops.recommended then
+F.farmLoops.recommended=true
+task.spawn(function()
+while S.alive and farm.recommended do
+F.recommendedStatus()
+task.wait(15)
+end
+F.farmLoops.recommended=false
+F.recommendedStatus()
+end)
+end
+end
+UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,130),false,
+function(a)
+F.applyRecommended(a)
+end)
+S.note(UI.recommendedCard,"New account recipe: story until raid-ready, Arsenal Horror Normal loop, role team and gear, level 80 awaken, dupe +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Summon spends 5000 gems per pull. Eat Taiyaki manually, food use pathway not verified.",156,110)
+F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
 farm.battle=a
@@ -4101,6 +4331,8 @@ F.refreshFarmStatus(a and"Auto All on"or"Auto All off")
 end)
 S.connect(UI.farmStopButton.MouseButton1Click,function()
 UI.autoAllToggle.set(false)
+farm.recommended=false
+if UI.recommendedToggle then UI.recommendedToggle.set(false) end
 farm.battle=false
 UI.battleToggle.set(false)
 F.fireSetting("auto",false)
