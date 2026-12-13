@@ -94,6 +94,7 @@ local function label(parent, text, size, pos, fontSize, color, bold, align)
 		Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham,
 		TextXAlignment = align or Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 	}, parent)
 end
 
@@ -126,35 +127,104 @@ local function button(parent, text, size, pos)
 	return btn
 end
 
+-- Reference-style building blocks: card header with accent glyph and
+-- divider, Status block, dropdown field, muted note.
+local function cardHeader(parent, title)
+	local glyph = new("Frame", {
+		BackgroundColor3 = C.accent,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 4, 0, 16),
+		Position = UDim2.new(0, 18, 0, 15),
+	}, parent)
+	corner(glyph, 2)
+	label(parent, title, UDim2.new(1, -54, 0, 24),
+		UDim2.new(0, 32, 0, 11), 15, C.text, true)
+	new("Frame", {
+		BackgroundColor3 = C.border,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, -36, 0, 1),
+		Position = UDim2.new(0, 18, 0, 45),
+	}, parent)
+end
+
+local function statusBlock(parent, y)
+	label(parent, "Status", UDim2.new(1, -36, 0, 18),
+		UDim2.new(0, 18, 0, y), 13, C.text, true)
+	local value = label(parent, "Off", UDim2.new(1, -36, 0, 34),
+		UDim2.new(0, 18, 0, y + 18), 12, C.muted, false)
+	value.TextWrapped = true
+	value.TextYAlignment = Enum.TextYAlignment.Top
+	value.TextTruncate = Enum.TextTruncate.AtEnd
+	return value
+end
+
+local function field(parent, caption, value, y)
+	label(parent, caption, UDim2.new(1, -36, 0, 18),
+		UDim2.new(0, 18, 0, y), 13, C.text, false)
+	local btn = new("TextButton", {
+		BackgroundColor3 = C.window,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, -36, 0, 40),
+		Position = UDim2.new(0, 18, 0, y + 22),
+		Text = "   " .. value,
+		TextSize = 14,
+		TextColor3 = C.text,
+		Font = Enum.Font.Gotham,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		AutoButtonColor = true,
+	}, parent)
+	corner(btn, 9)
+	stroke(btn)
+	label(btn, "v", UDim2.new(0, 24, 1, 0), UDim2.new(1, -30, 0, 0),
+		13, C.muted, true, Enum.TextXAlignment.Center)
+	return btn
+end
+
+local function note(parent, text, y, height)
+	local lbl = label(parent, text, UDim2.new(1, -36, 0, height or 30),
+		UDim2.new(0, 18, 0, y), 12, C.muted, false)
+	lbl.TextWrapped = true
+	lbl.TextYAlignment = Enum.TextYAlignment.Top
+	return lbl
+end
+
+local function toggleRowLabel(parent, text, y)
+	local lbl = label(parent, text, UDim2.new(1, -118, 0, 36),
+		UDim2.new(0, 18, 0, y), 14, C.text, false)
+	lbl.TextWrapped = true
+	lbl.TextTruncate = Enum.TextTruncate.AtEnd
+end
+
 -- Toggle switch in the reference style: pill track, sliding knob,
 -- ON is a white track with a black knob, OFF is dark with a gray knob.
 local function toggle(parent, pos, initial, onChanged)
 	local track = new("TextButton", {
 		BackgroundColor3 = C.toggleOff,
 		BorderSizePixel = 0,
-		Size = UDim2.new(0, 62, 0, 30),
+		Size = UDim2.new(0, 66, 0, 34),
 		Position = pos,
 		AnchorPoint = Vector2.new(1, 0.5),
 		Text = "",
 		AutoButtonColor = false,
 	}, parent)
-	corner(track, 15)
+	corner(track, 17)
 	local knob = new("Frame", {
 		BackgroundColor3 = C.knobOff,
 		BorderSizePixel = 0,
-		Size = UDim2.new(0, 24, 0, 24),
+		Size = UDim2.new(0, 28, 0, 28),
 		Position = UDim2.new(0, 3, 0.5, 0),
 		AnchorPoint = Vector2.new(0, 0.5),
 	}, track)
-	corner(knob, 12)
-	local stateText = label(track, "OFF", UDim2.new(0, 28, 1, 0),
-		UDim2.new(1, -31, 0, 0), 10, C.muted, true, Enum.TextXAlignment.Center)
+	corner(knob, 14)
+	local stateText = label(track, "OFF", UDim2.new(0, 30, 1, 0),
+		UDim2.new(1, -33, 0, 0), 10, C.muted, true, Enum.TextXAlignment.Center)
 	local state = initial and true or false
 	local function render()
 		if state then
 			track.BackgroundColor3 = Color3.fromRGB(245, 245, 248)
 			knob.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
-			knob.Position = UDim2.new(1, -27, 0.5, 0)
+			knob.Position = UDim2.new(1, -31, 0.5, 0)
 			stateText.Text = "ON"
 			stateText.TextColor3 = Color3.fromRGB(10, 10, 12)
 			stateText.Position = UDim2.new(0, 3, 0, 0)
@@ -164,7 +234,7 @@ local function toggle(parent, pos, initial, onChanged)
 			knob.Position = UDim2.new(0, 3, 0.5, 0)
 			stateText.Text = "OFF"
 			stateText.TextColor3 = C.muted
-			stateText.Position = UDim2.new(1, -31, 0, 0)
+			stateText.Position = UDim2.new(1, -33, 0, 0)
 		end
 	end
 	render()
@@ -707,20 +777,20 @@ local window = new("Frame", {
 	BorderSizePixel = 0,
 	AnchorPoint = Vector2.new(0.5, 0.5),
 	Position = UDim2.new(0.5, 0, 0.5, 0),
-	Size = UDim2.new(0.88, 0, 0.82, 0),
+	Size = UDim2.new(0.94, 0, 0.88, 0),
 	ClipsDescendants = true,
 }, gui)
 corner(window, 14)
 stroke(window)
 new("UISizeConstraint", {
-	MaxSize = Vector2.new(920, 640),
-	MinSize = Vector2.new(320, 360),
+	MaxSize = Vector2.new(1080, 680),
+	MinSize = Vector2.new(340, 380),
 }, window)
 
 local sidebar = new("Frame", {
 	BackgroundColor3 = C.sidebar,
 	BorderSizePixel = 0,
-	Size = UDim2.new(0, 176, 1, 0),
+	Size = UDim2.new(0, 180, 1, 0),
 }, window)
 new("Frame", {
 	BackgroundColor3 = C.border,
@@ -746,14 +816,21 @@ label(sidebar, "by Barely AI", UDim2.new(1, -70, 0, 16),
 
 local content = new("Frame", {
 	BackgroundTransparency = 1,
-	Size = UDim2.new(1, -176, 1, 0),
-	Position = UDim2.new(0, 176, 0, 0),
+	Size = UDim2.new(1, -180, 1, 0),
+	Position = UDim2.new(0, 180, 0, 0),
 }, window)
 
-local pageTitle = label(content, "Home", UDim2.new(1, -90, 0, 34),
-	UDim2.new(0, 22, 0, 14), 24, C.text, true)
+local titleGlyph = new("Frame", {
+	BackgroundColor3 = C.accent,
+	BorderSizePixel = 0,
+	Size = UDim2.new(0, 5, 0, 22),
+	Position = UDim2.new(0, 22, 0, 20),
+}, content)
+corner(titleGlyph, 2)
+local pageTitle = label(content, "Home", UDim2.new(1, -110, 0, 34),
+	UDim2.new(0, 38, 0, 14), 24, C.text, true)
 
-local hideButton = button(content, "Hide", UDim2.new(0, 64, 0, 32),
+local hideButton = button(content, "Hide", UDim2.new(0, 64, 0, 36),
 	UDim2.new(1, -84, 0, 14))
 
 local pages = {}
@@ -771,6 +848,7 @@ local function showTab(name)
 		entry.button.BackgroundColor3 = active and C.cardAlt or C.sidebar
 		entry.bar.Visible = active
 		entry.text.TextColor3 = active and C.text or C.muted
+		entry.dot.BackgroundColor3 = active and C.accent or C.muted
 	end
 end
 
@@ -779,8 +857,8 @@ for index, name in ipairs(tabNames) do
 	local btn = new("TextButton", {
 		BackgroundColor3 = C.sidebar,
 		BorderSizePixel = 0,
-		Size = UDim2.new(1, -20, 0, 42),
-		Position = UDim2.new(0, 10, 0, 78 + (index - 1) * 50),
+		Size = UDim2.new(1, -20, 0, 44),
+		Position = UDim2.new(0, 10, 0, 78 + (index - 1) * 52),
 		Text = "",
 		AutoButtonColor = false,
 	}, sidebar)
@@ -794,9 +872,17 @@ for index, name in ipairs(tabNames) do
 		Visible = false,
 	}, btn)
 	corner(bar, 2)
-	local text = label(btn, name, UDim2.new(1, -24, 1, 0),
-		UDim2.new(0, 20, 0, 0), 15, C.muted, true)
-	tabButtons[name] = { button = btn, bar = bar, text = text }
+	local dot = new("Frame", {
+		BackgroundColor3 = C.muted,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 7, 0, 7),
+		Position = UDim2.new(0, 16, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
+	}, btn)
+	corner(dot, 4)
+	local text = label(btn, name, UDim2.new(1, -40, 1, 0),
+		UDim2.new(0, 34, 0, 0), 15, C.muted, true)
+	tabButtons[name] = { button = btn, bar = bar, text = text, dot = dot }
 	connect(btn.MouseButton1Click, function()
 		showTab(name)
 	end)
@@ -809,10 +895,27 @@ for index, name in ipairs(tabNames) do
 	pages[name] = page
 end
 
-label(sidebar, LocalPlayer.Name, UDim2.new(1, -32, 0, 20),
-	UDim2.new(0, 16, 1, -52), 13, C.text, true)
-label(sidebar, "Anime Pixel Legends", UDim2.new(1, -32, 0, 16),
-	UDim2.new(0, 16, 1, -32), 11, C.muted, false)
+local accountChip = new("Frame", {
+	BackgroundColor3 = C.card,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, -20, 0, 52),
+	Position = UDim2.new(0, 10, 1, -64),
+}, sidebar)
+corner(accountChip, 10)
+stroke(accountChip)
+local chipAvatar = new("ImageLabel", {
+	BackgroundColor3 = C.cardAlt,
+	BorderSizePixel = 0,
+	Size = UDim2.new(0, 34, 0, 34),
+	Position = UDim2.new(0, 9, 0.5, 0),
+	AnchorPoint = Vector2.new(0, 0.5),
+	Image = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=100&h=100",
+}, accountChip)
+corner(chipAvatar, 9)
+label(accountChip, LocalPlayer.Name, UDim2.new(1, -58, 0, 18),
+	UDim2.new(0, 52, 0, 8), 13, C.text, true)
+label(accountChip, "Anime Pixel Legends", UDim2.new(1, -58, 0, 15),
+	UDim2.new(0, 52, 0, 28), 11, C.muted, false)
 
 -- Dragging by the title area, touch friendly.
 local function makeDraggable(frame, handle, onTap)
@@ -1307,10 +1410,26 @@ local farmScroll = new("ScrollingFrame", {
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, farmPage)
-new("UIListLayout", {
-	Padding = UDim.new(0, 16),
-	SortOrder = Enum.SortOrder.LayoutOrder,
+local farmLeft = new("Frame", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(0.5, -7, 0, 0),
+	Position = UDim2.new(0, 0, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
 }, farmScroll)
+new("UIListLayout", {
+	Padding = UDim.new(0, 14),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, farmLeft)
+local farmRight = new("Frame", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(0.5, -7, 0, 0),
+	Position = UDim2.new(0.5, 7, 0, 0),
+	AutomaticSize = Enum.AutomaticSize.Y,
+}, farmScroll)
+new("UIListLayout", {
+	Padding = UDim.new(0, 14),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, farmRight)
 
 local farm = {
 	battle = false,
@@ -1337,19 +1456,18 @@ local farm = {
 local farmLoops = { claim = false, hatch = false, afk = false, raid = false, summon = false, bestHeroes = false, bestPet = false, bestGear = false, level80 = false, dupe5 = false, gear5 = false }
 local farmLastRaidAttempt = 0
 
-local farmCard = card(farmScroll, UDim2.new(1, -8, 0, 118), UDim2.new(0, 0, 0, 0))
+local cardStatus = {}
+local farmCard = card(farmLeft, UDim2.new(1, 0, 0, 238), UDim2.new(0, 0, 0, 0))
 farmCard.LayoutOrder = 1
-label(farmCard, "Farming", UDim2.new(1, -36, 0, 26),
-	UDim2.new(0, 18, 0, 14), 17, C.text, true)
-label(farmCard, "Auto All", UDim2.new(1, -130, 0, 30),
-	UDim2.new(0, 18, 0, 48), 15, C.text, false)
-local farmStatus = label(farmCard, "Status: idle",
-	UDim2.new(1, -36, 0, 36), UDim2.new(0, 18, 0, 78), 12, C.muted, false)
-farmStatus.TextWrapped = true
-farmStatus.TextYAlignment = Enum.TextYAlignment.Top
+cardHeader(farmCard, "Master")
+local farmStatus = statusBlock(farmCard, 56)
+toggleRowLabel(farmCard, "Auto All", 116)
+note(farmCard, "Summon and upgrades stay manual-only.", 152, 18)
+local farmStopButton = button(farmCard, "Stop All",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 180))
 
 local function setFarmStatus(text)
-	farmStatus.Text = "Status: " .. text .. " (" .. timeText() .. ")"
+	farmStatus.Text = text .. " (" .. timeText() .. ")"
 end
 
 local function farmSummary()
@@ -1382,6 +1500,43 @@ local function refreshFarmStatus(action)
 		setFarmStatus(farmSummary() .. " | " .. action)
 	else
 		setFarmStatus(farmSummary())
+	end
+	if cardStatus.story then
+		cardStatus.story.Text = farm.storyMode == true and "Next stage"
+			or farm.storyMode == "repeat" and "Repeat stage" or "Off"
+	end
+	if cardStatus.raid then
+		cardStatus.raid.Text = farm.raid and "On" or "Off"
+	end
+	if cardStatus.summon then
+		cardStatus.summon.Text = farm.summon
+			and ("On, " .. farm.summonPulls .. " pulls") or "Off"
+	end
+	if cardStatus.rewards then
+		local parts = {}
+		if farm.claim then table.insert(parts, "Claim") end
+		if farm.hatch then table.insert(parts, "Hatch") end
+		cardStatus.rewards.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+	end
+	if cardStatus.equip then
+		local parts = {}
+		if farm.bestHeroes then table.insert(parts, "Heroes") end
+		if farm.bestPet then table.insert(parts, "Pet") end
+		if farm.bestGear then table.insert(parts, "Gear") end
+		cardStatus.equip.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+	end
+	if cardStatus.upgrades then
+		local parts = {}
+		if farm.level80 then table.insert(parts, "Level 80") end
+		if farm.dupe5 then table.insert(parts, "Dupe +5") end
+		if farm.gear5 then table.insert(parts, "Gear +5") end
+		cardStatus.upgrades.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+	end
+	if cardStatus.session then
+		local parts = {}
+		if farm.battle then table.insert(parts, "Battle") end
+		if farm.afk then table.insert(parts, "Anti AFK") end
+		cardStatus.session.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
 end
 
@@ -2469,31 +2624,22 @@ local function startGear5Loop()
 end
 
 
-local farmTogglesCard = card(farmScroll, UDim2.new(1, -8, 0, 436), UDim2.new(0, 0, 0, 0))
-farmTogglesCard.LayoutOrder = 2
-label(farmTogglesCard, "Auto toggles", UDim2.new(1, -36, 0, 26),
-	UDim2.new(0, 18, 0, 14), 17, C.text, true)
-
-local function farmRow(rowIndex, text)
-	local y = 48 + (rowIndex - 1) * 48
-	label(farmTogglesCard, text, UDim2.new(1, -130, 0, 30),
-		UDim2.new(0, 18, 0, y), 15, C.text, false)
-	return y + 15
-end
-
+-- Farm cards, two columns in the reference style. Left: Story, Raid,
+-- Summon, Rewards. Right: Equip Best, Upgrades, Session. Master is in
+-- the left column above. Every control keeps its original handler.
 local battleToggle, raidToggle, claimToggle, hatchToggle, afkToggle
 local storyModeButton
 
 local function applyStoryMode(mode, fire)
 	farm.storyMode = mode
 	if storyModeButton then
-		local text = "Story Auto: Off"
+		local text = "Off"
 		if mode == true then
-			text = "Story Auto: Next"
+			text = "Next"
 		elseif mode == "repeat" then
-			text = "Story Auto: Repeat"
+			text = "Repeat"
 		end
-		storyModeButton.Text = text
+		storyModeButton.Text = "   " .. text
 	end
 	if fire then
 		local ok, err = fireSetting("storyAuto", mode)
@@ -2505,21 +2651,16 @@ local function applyStoryMode(mode, fire)
 	refreshFarmStatus()
 end
 
-battleToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(1, "Auto Battle")), false,
-	function(state)
-		farm.battle = state
-		local ok, err = fireSetting("auto", state)
-		if not ok then
-			refreshFarmStatus("auto failed: " .. tostring(err):sub(1, 60))
-		else
-			refreshFarmStatus()
-		end
-	end)
+-- Story card.
+local storyCard = card(farmLeft, UDim2.new(1, 0, 0, 292), UDim2.new(0, 0, 0, 0))
+storyCard.LayoutOrder = 2
+cardHeader(storyCard, "Story")
+cardStatus.story = statusBlock(storyCard, 56)
+storyModeButton = field(storyCard, "Auto Story", "Off", 112)
+local diffButton = field(storyCard, "Difficulty", "Diff 1", 178)
+local startStoryButton = button(storyCard, "Start Story (next stage)",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 238))
 
-label(farmTogglesCard, "Story Auto mode", UDim2.new(1, -220, 0, 30),
-	UDim2.new(0, 18, 0, 96), 15, C.text, false)
-storyModeButton = button(farmTogglesCard, "Story Auto: Off",
-	UDim2.new(0, 190, 0, 38), UDim2.new(1, -208, 0, 92))
 connect(storyModeButton.MouseButton1Click, function()
 	if farm.storyMode == false then
 		applyStoryMode(true, true)
@@ -2530,7 +2671,51 @@ connect(storyModeButton.MouseButton1Click, function()
 	end
 end)
 
-raidToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(3, "Raid Auto")), false,
+connect(diffButton.MouseButton1Click, function()
+	farm.diff = farm.diff % 4 + 1
+	diffButton.Text = "   Diff " .. farm.diff
+end)
+
+connect(startStoryButton.MouseButton1Click, function()
+	task.spawn(function()
+		local data = getData()
+		local stage = 1
+		if data and type(data.story) == "table" then
+			local highest = 0
+			for key, value in pairs(data.story) do
+				local num = tonumber(key)
+				if num and value and value ~= 0 and num > highest then
+					highest = num
+				end
+			end
+			stage = highest + 1
+		end
+		local cap = 65
+		pcall(function()
+			local Story = require(ReplicatedStorage.Shared.Story)
+			if type(Story.Count) == "number" and Story.Count > 0 then
+				cap = Story.Count
+			end
+		end)
+		if stage > cap then
+			stage = cap
+		end
+		local ok, result = invokeRemote("Story", "start", stage, farm.diff)
+		if ok then
+			refreshFarmStatus("story start stage " .. stage .. " diff " .. farm.diff)
+		else
+			refreshFarmStatus("story start failed: " .. tostring(result):sub(1, 60))
+		end
+	end)
+end)
+
+-- Raid card.
+local raidCard = card(farmLeft, UDim2.new(1, 0, 0, 344), UDim2.new(0, 0, 0, 0))
+raidCard.LayoutOrder = 3
+cardHeader(raidCard, "Raid")
+cardStatus.raid = statusBlock(raidCard, 56)
+toggleRowLabel(raidCard, "Auto Raid", 112)
+raidToggle = toggle(raidCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.raid = state
 		if state then
@@ -2543,8 +2728,73 @@ raidToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(3, "Raid Auto"
 			refreshFarmStatus()
 		end
 	end)
+local raidBossButton = field(raidCard, "Boss", "raid_gun", 156)
+local raidDiffButton = field(raidCard, "Difficulty", "NORMAL", 222)
+local startRaidButton = button(raidCard, "Start Raid",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 288))
 
-claimToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(4, "Auto Claim")), false,
+connect(startRaidButton.MouseButton1Click, function()
+	task.spawn(function()
+		startRaidOnce()
+	end)
+end)
+
+connect(raidBossButton.MouseButton1Click, function()
+	local list = raidBossList()
+	farm.raidBossIndex = farm.raidBossIndex % #list + 1
+	farm.raidBoss = list[farm.raidBossIndex]
+	raidBossButton.Text = "   " .. farm.raidBoss
+end)
+
+local raidDiffNames = { "NORMAL", "NIGHTMARE", "ABYSS" }
+connect(raidDiffButton.MouseButton1Click, function()
+	farm.raidDiff = farm.raidDiff % 3 + 1
+	raidDiffButton.Text = "   " .. raidDiffNames[farm.raidDiff]
+end)
+
+-- Summon card.
+local summonCard = card(farmLeft, UDim2.new(1, 0, 0, 330), UDim2.new(0, 0, 0, 0))
+summonCard.LayoutOrder = 4
+cardHeader(summonCard, "Summon")
+cardStatus.summon = statusBlock(summonCard, 56)
+toggleRowLabel(summonCard, "Auto Summon x50", 112)
+summonToggle = toggle(summonCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.summon = state
+		if state then
+			startSummonLoop()
+		end
+		refreshFarmStatus()
+	end)
+local bannerButton = field(summonCard, "Banner", "Standard", 156)
+local gemFloorButton = field(summonCard, "Gem Reserve", "0", 222)
+note(summonCard, "Spends 5000 gems per x50 pull, skip animation on. Auto All never enables it.", 288, 34)
+
+connect(bannerButton.MouseButton1Click, function()
+	local list = bannerList()
+	farm.bannerIndex = farm.bannerIndex % #list + 1
+	bannerButton.Text = "   " .. list[farm.bannerIndex].name
+end)
+
+connect(gemFloorButton.MouseButton1Click, function()
+	local floors = { 0, 5000, 20000, 50000 }
+	local index = 1
+	for i, value in ipairs(floors) do
+		if value == farm.gemFloor then
+			index = i
+		end
+	end
+	farm.gemFloor = floors[index % #floors + 1]
+	gemFloorButton.Text = "   " .. farm.gemFloor
+end)
+
+-- Rewards card.
+local rewardsCard = card(farmLeft, UDim2.new(1, 0, 0, 282), UDim2.new(0, 0, 0, 0))
+rewardsCard.LayoutOrder = 5
+cardHeader(rewardsCard, "Rewards")
+cardStatus.rewards = statusBlock(rewardsCard, 56)
+toggleRowLabel(rewardsCard, "Auto Claim", 112)
+claimToggle = toggle(rewardsCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.claim = state
 		if state then
@@ -2552,8 +2802,8 @@ claimToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(4, "Auto Clai
 		end
 		refreshFarmStatus()
 	end)
-
-hatchToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(5, "Auto Hatch Eggs")), false,
+toggleRowLabel(rewardsCard, "Auto Hatch Eggs", 156)
+hatchToggle = toggle(rewardsCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.hatch = state
 		if state then
@@ -2561,8 +2811,125 @@ hatchToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(5, "Auto Hatc
 		end
 		refreshFarmStatus()
 	end)
+local claimNowButton = button(rewardsCard, "Claim Now",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 200))
+note(rewardsCard, "Auto Hatch consumes your pet and beast eggs.", 250, 18)
 
-afkToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(6, "Anti AFK")), false,
+connect(claimNowButton.MouseButton1Click, function()
+	task.spawn(function()
+		local done = claimAll()
+		refreshFarmStatus("claimed " .. done .. " checks")
+	end)
+end)
+
+-- Equip Best card.
+local equipCard = card(farmRight, UDim2.new(1, 0, 0, 452), UDim2.new(0, 0, 0, 0))
+equipCard.LayoutOrder = 1
+cardHeader(equipCard, "Equip Best")
+cardStatus.equip = statusBlock(equipCard, 56)
+toggleRowLabel(equipCard, "Auto Best Heroes", 112)
+bestHeroToggle = toggle(equipCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.bestHeroes = state
+		if state then
+			startEquipLoop("bestHeroes", function() equipBestHeroes() end)
+		end
+		refreshFarmStatus()
+	end)
+toggleRowLabel(equipCard, "Auto Best Pet", 156)
+bestPetToggle = toggle(equipCard, UDim2.new(1, -18, 0, 174), false,
+	function(state)
+		farm.bestPet = state
+		if state then
+			startEquipLoop("bestPet", equipBestPet)
+		end
+		refreshFarmStatus()
+	end)
+toggleRowLabel(equipCard, "Auto Best Gear", 200)
+bestGearToggle = toggle(equipCard, UDim2.new(1, -18, 0, 218), false,
+	function(state)
+		farm.bestGear = state
+		if state then
+			gearRejected = {}
+			startEquipLoop("bestGear", equipBestGear)
+		end
+		refreshFarmStatus()
+	end)
+local equipHeroesButton = button(equipCard, "Equip Best Heroes Now",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 246))
+local equipPetButton = button(equipCard, "Equip Best Pet Now",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 298))
+local equipGearButton = button(equipCard, "Equip Best Gear Now",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 350))
+note(equipCard, "Equip-best joins Auto All. Gear structure was inferred with no gear on the test alt, test equip buttons first.", 402, 42)
+
+connect(equipHeroesButton.MouseButton1Click, function()
+	task.spawn(equipBestHeroes)
+end)
+connect(equipPetButton.MouseButton1Click, function()
+	task.spawn(function()
+		equipBestPet(true)
+	end)
+end)
+connect(equipGearButton.MouseButton1Click, function()
+	task.spawn(function()
+		gearRejected = {}
+		equipBestGear(true)
+	end)
+end)
+
+-- Upgrades card.
+local upgradesCard = card(farmRight, UDim2.new(1, 0, 0, 306), UDim2.new(0, 0, 0, 0))
+upgradesCard.LayoutOrder = 2
+cardHeader(upgradesCard, "Upgrades")
+cardStatus.upgrades = statusBlock(upgradesCard, 56)
+toggleRowLabel(upgradesCard, "Auto Level 80 Heroes", 112)
+level80Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.level80 = state
+		if state then
+			startLevel80Loop()
+		end
+		refreshFarmStatus()
+	end)
+toggleRowLabel(upgradesCard, "Auto Dupe +5", 156)
+dupe5Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 174), false,
+	function(state)
+		farm.dupe5 = state
+		if state then
+			startDupe5Loop()
+		end
+		refreshFarmStatus()
+	end)
+toggleRowLabel(upgradesCard, "Auto Gear +5", 200)
+gear5Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 218), false,
+	function(state)
+		farm.gear5 = state
+		if state then
+			startGear5Loop()
+		end
+		refreshFarmStatus()
+	end)
+note(upgradesCard, "Consumes scrolls, duplicates, or gear materials. Manual-only, never enabled by Auto All.", 246, 42)
+
+-- Session card.
+local sessionCard = card(farmRight, UDim2.new(1, 0, 0, 218), UDim2.new(0, 0, 0, 0))
+sessionCard.LayoutOrder = 3
+cardHeader(sessionCard, "Session")
+cardStatus.session = statusBlock(sessionCard, 56)
+toggleRowLabel(sessionCard, "Auto Battle", 112)
+battleToggle = toggle(sessionCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.battle = state
+		local ok, err = fireSetting("auto", state)
+		if not ok then
+			refreshFarmStatus("auto failed: " .. tostring(err):sub(1, 60))
+		else
+			refreshFarmStatus()
+		end
+	end)
+toggleRowLabel(sessionCard, "Anti AFK", 156)
+afkToggle = toggle(sessionCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.afk = state
 		if state then
@@ -2571,21 +2938,7 @@ afkToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(6, "Anti AFK"))
 		refreshFarmStatus()
 	end)
 
-summonToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(7, "Auto Summon x50")), false,
-	function(state)
-		farm.summon = state
-		if state then
-			startSummonLoop()
-		end
-		refreshFarmStatus()
-	end)
-
-label(farmTogglesCard, "Auto Hatch consumes your pet and beast eggs.",
-	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 384), 12, C.muted, false)
-label(farmTogglesCard, "Auto Summon spends 5000 gems per x50 pull. Auto All never enables it.",
-	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 404), 12, C.muted, false)
-
-local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 63), false,
+local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 134), false,
 	function(state)
 		farm.battle = state
 		battleToggle.set(state)
@@ -2624,204 +2977,38 @@ local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 63), false,
 		refreshFarmStatus(state and "Auto All on" or "Auto All off")
 	end)
 
-local farmActionsCard = card(farmScroll, UDim2.new(1, -8, 0, 308), UDim2.new(0, 0, 0, 0))
-farmActionsCard.LayoutOrder = 3
-label(farmActionsCard, "Actions", UDim2.new(1, -36, 0, 26),
-	UDim2.new(0, 18, 0, 14), 17, C.text, true)
-
-local startStoryButton = button(farmActionsCard, "Start Story (next stage)",
-	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 52))
-local diffButton = button(farmActionsCard, "Diff 1",
-	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 52))
-local startRaidButton = button(farmActionsCard, "Start Raid",
-	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 108))
-local claimNowButton = button(farmActionsCard, "Claim Now",
-	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 108))
-local raidBossButton = button(farmActionsCard, "Boss: raid_gun",
-	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 164))
-local raidDiffButton = button(farmActionsCard, "Raid Diff 1",
-	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 164))
-local bannerButton = button(farmActionsCard, "Banner: Standard",
-	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 220))
-local gemFloorButton = button(farmActionsCard, "Gem floor: 0",
-	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 220))
-label(farmActionsCard, "Raid creates a lobby first, then starts. Summon uses skip animation.",
-	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 276), 12, C.muted, false)
-
-connect(diffButton.MouseButton1Click, function()
-	farm.diff = farm.diff % 4 + 1
-	diffButton.Text = "Diff " .. farm.diff
+connect(farmStopButton.MouseButton1Click, function()
+	autoAllToggle.set(false)
+	farm.battle = false
+	battleToggle.set(false)
+	fireSetting("auto", false)
+	applyStoryMode(false, true)
+	farm.raid = false
+	raidToggle.set(false)
+	fireSetting("raidAuto", false)
+	farm.claim = false
+	claimToggle.set(false)
+	farm.hatch = false
+	hatchToggle.set(false)
+	farm.afk = false
+	afkToggle.set(false)
+	farm.summon = false
+	if summonToggle then summonToggle.set(false) end
+	farm.bestHeroes = false
+	if bestHeroToggle then bestHeroToggle.set(false) end
+	farm.bestPet = false
+	if bestPetToggle then bestPetToggle.set(false) end
+	farm.bestGear = false
+	if bestGearToggle then bestGearToggle.set(false) end
+	farm.level80 = false
+	if level80Toggle then level80Toggle.set(false) end
+	farm.dupe5 = false
+	if dupe5Toggle then dupe5Toggle.set(false) end
+	farm.gear5 = false
+	if gear5Toggle then gear5Toggle.set(false) end
+	refreshFarmStatus("Stop All")
 end)
 
-connect(startStoryButton.MouseButton1Click, function()
-	task.spawn(function()
-		local data = getData()
-		local stage = 1
-		if data and type(data.story) == "table" then
-			local highest = 0
-			for key, value in pairs(data.story) do
-				local num = tonumber(key)
-				if num and value and value ~= 0 and num > highest then
-					highest = num
-				end
-			end
-			stage = highest + 1
-		end
-		local cap = 65
-		pcall(function()
-			local Story = require(ReplicatedStorage.Shared.Story)
-			if type(Story.Count) == "number" and Story.Count > 0 then
-				cap = Story.Count
-			end
-		end)
-		if stage > cap then
-			stage = cap
-		end
-		local ok, result = invokeRemote("Story", "start", stage, farm.diff)
-		if ok then
-			refreshFarmStatus("story start stage " .. stage .. " diff " .. farm.diff)
-		else
-			refreshFarmStatus("story start failed: " .. tostring(result):sub(1, 60))
-		end
-	end)
-end)
-
-connect(startRaidButton.MouseButton1Click, function()
-	task.spawn(function()
-		startRaidOnce()
-	end)
-end)
-
-connect(raidBossButton.MouseButton1Click, function()
-	local list = raidBossList()
-	farm.raidBossIndex = farm.raidBossIndex % #list + 1
-	farm.raidBoss = list[farm.raidBossIndex]
-	raidBossButton.Text = "Boss: " .. farm.raidBoss
-end)
-
-connect(raidDiffButton.MouseButton1Click, function()
-	farm.raidDiff = farm.raidDiff % 3 + 1
-	raidDiffButton.Text = "Raid Diff " .. farm.raidDiff
-end)
-
-connect(bannerButton.MouseButton1Click, function()
-	local list = bannerList()
-	farm.bannerIndex = farm.bannerIndex % #list + 1
-	bannerButton.Text = "Banner: " .. list[farm.bannerIndex].name
-end)
-
-connect(gemFloorButton.MouseButton1Click, function()
-	local floors = { 0, 5000, 20000, 50000 }
-	local index = 1
-	for i, value in ipairs(floors) do
-		if value == farm.gemFloor then
-			index = i
-		end
-	end
-	farm.gemFloor = floors[index % #floors + 1]
-	gemFloorButton.Text = "Gem floor: " .. farm.gemFloor
-end)
-
-connect(claimNowButton.MouseButton1Click, function()
-	task.spawn(function()
-		local done = claimAll()
-		refreshFarmStatus("claimed " .. done .. " checks")
-	end)
-end)
-
-
-local farmEquipCard = card(farmScroll, UDim2.new(1, -8, 0, 560), UDim2.new(0, 0, 0, 0))
-farmEquipCard.LayoutOrder = 4
-label(farmEquipCard, "Equip and upgrades", UDim2.new(1, -36, 0, 26),
-	UDim2.new(0, 18, 0, 14), 17, C.text, true)
-
-local function equipRow(rowIndex, text)
-	local y = 48 + (rowIndex - 1) * 48
-	label(farmEquipCard, text, UDim2.new(1, -130, 0, 30),
-		UDim2.new(0, 18, 0, y), 15, C.text, false)
-	return y + 15
-end
-
-bestHeroToggle = toggle(farmEquipCard, UDim2.new(1, -18, 0, equipRow(1, "Auto Best Heroes")), false,
-	function(state)
-		farm.bestHeroes = state
-		if state then
-			startEquipLoop("bestHeroes", function() equipBestHeroes() end)
-		end
-		refreshFarmStatus()
-	end)
-
-bestPetToggle = toggle(farmEquipCard, UDim2.new(1, -18, 0, equipRow(2, "Auto Best Pet")), false,
-	function(state)
-		farm.bestPet = state
-		if state then
-			startEquipLoop("bestPet", equipBestPet)
-		end
-		refreshFarmStatus()
-	end)
-
-bestGearToggle = toggle(farmEquipCard, UDim2.new(1, -18, 0, equipRow(3, "Auto Best Gear")), false,
-	function(state)
-		farm.bestGear = state
-		if state then
-			gearRejected = {}
-			startEquipLoop("bestGear", equipBestGear)
-		end
-		refreshFarmStatus()
-	end)
-
-level80Toggle = toggle(farmEquipCard, UDim2.new(1, -18, 0, equipRow(4, "Auto Level 80 Heroes")), false,
-	function(state)
-		farm.level80 = state
-		if state then
-			startLevel80Loop()
-		end
-		refreshFarmStatus()
-	end)
-
-dupe5Toggle = toggle(farmEquipCard, UDim2.new(1, -18, 0, equipRow(5, "Auto Dupe +5")), false,
-	function(state)
-		farm.dupe5 = state
-		if state then
-			startDupe5Loop()
-		end
-		refreshFarmStatus()
-	end)
-
-gear5Toggle = toggle(farmEquipCard, UDim2.new(1, -18, 0, equipRow(6, "Auto Gear +5")), false,
-	function(state)
-		farm.gear5 = state
-		if state then
-			startGear5Loop()
-		end
-		refreshFarmStatus()
-	end)
-
-local equipHeroesButton = button(farmEquipCard, "Equip Best Heroes Now",
-	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 344))
-local equipPetButton = button(farmEquipCard, "Equip Best Pet Now",
-	UDim2.new(0.5, -27, 0, 42), UDim2.new(0, 18, 0, 396))
-local equipGearButton = button(farmEquipCard, "Equip Best Gear Now",
-	UDim2.new(0.5, -27, 0, 42), UDim2.new(0.5, 9, 0, 396))
-label(farmEquipCard, "Equip-best joins Auto All. Upgrade toggles consume scrolls, duplicates, or gear materials and stay manual-only.",
-	UDim2.new(1, -36, 0, 44), UDim2.new(0, 18, 0, 452), 12, C.muted, false)
-label(farmEquipCard, "Gear structure was inferred with no gear on the test alt. Test equip buttons first.",
-	UDim2.new(1, -36, 0, 36), UDim2.new(0, 18, 0, 504), 12, C.muted, false)
-
-connect(equipHeroesButton.MouseButton1Click, function()
-	task.spawn(equipBestHeroes)
-end)
-connect(equipPetButton.MouseButton1Click, function()
-	task.spawn(function()
-		equipBestPet(true)
-	end)
-end)
-connect(equipGearButton.MouseButton1Click, function()
-	task.spawn(function()
-		gearRejected = {}
-		equipBestGear(true)
-	end)
-end)
 
 -- Reflect the game's current auto states on load, without firing.
 task.spawn(function()
