@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-storyfirst2"
+S.version="v2026.12.14-dupeall"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -1920,7 +1920,7 @@ if farm.bestHeroes then table.insert(a,"Best Heroes")end
 if farm.bestPet then table.insert(a,"Best Pet")end
 if farm.bestGear then table.insert(a,"Best Gear")end
 if farm.level80 then table.insert(a,"Level 80")end
-if farm.dupe5 then table.insert(a,"Dupe +5")end
+if farm.dupe5 then table.insert(a,"Dupe All +5")end
 if farm.gear5 then table.insert(a,"Gear +5")end
 if farm.crests then table.insert(a,"Crests")end
 if farm.priority then table.insert(a,"Priority")end
@@ -1976,7 +1976,7 @@ end
 if UI.cardStatus.upgrades then
 local a={}
 if farm.level80 then table.insert(a,"Level 80")end
-if farm.dupe5 then table.insert(a,"Dupe +5")end
+if farm.dupe5 then table.insert(a,"Dupe All +5")end
 if farm.gear5 then table.insert(a,"Gear +5")end
 local c=#a>0 and table.concat(a,", ")or"Off"
 if F.upgradeDetail~=""then
@@ -3536,7 +3536,7 @@ task.spawn(function()
 while S.alive and farm.dupe5 do
 local data=S.getData()
 if not data then
-F.setUpgradeStatus("dupe +5 auto on, waiting for data")
+F.setUpgradeStatus("dupe all +5 auto on, waiting for data")
 if not F.waitWhile(10,"dupe5") then break end
 else
 local deck=F.teamHeroIds(data)
@@ -3556,6 +3556,23 @@ addRole("healer")
 for _,id in ipairs(deck) do
 if not used[id] then used[id]=true table.insert(ordered,id) end
 end
+local rest={}
+for _,h in ipairs(F.rankedHeroes(data)) do
+if not used[h.id] then table.insert(rest,h) end
+end
+table.sort(rest,function(a,b)
+if (a.rarity or 0)~=(b.rarity or 0) then return (a.rarity or 0)>(b.rarity or 0) end
+if a.power~=b.power then return a.power>b.power end
+return a.id<b.id
+end)
+for _,h in ipairs(rest) do used[h.id]=true table.insert(ordered,h.id) end
+local totalHeroes=#ordered
+local function dupeProgress()
+local cur=S.getData() or data
+local maxed=0
+for _,id in ipairs(ordered) do if F.heroStars(cur,id)>=5 then maxed=maxed+1 end end
+return maxed,totalHeroes
+end
 local remaining=0
 local progressed=false
 local blockedNotes={}
@@ -3571,7 +3588,8 @@ remaining=remaining+1
 local _,heroName=F.heroRole(heroId)
 local copies,copyField=F.dupeCopiesLeft(cur,heroId)
 local copyText=copies~=nil and (", copies left "..copies.." ("..copyField..")") or ", copies not readable"
-F.setUpgradeStatus("dupe "..heroName.." +"..before.."/5, applying +1"..copyText)
+local maxedNow,totalNow=dupeProgress()
+F.setUpgradeStatus("dupe all "..maxedNow.."/"..totalNow.." maxed, "..heroName.." +"..before.."/5, applying +1"..copyText)
 local ok,res=F.invokeRemote("Level","dupe",heroId)
 task.wait(1)
 local afterData=S.getData()
@@ -3595,12 +3613,14 @@ end
 if after>before then
 progressed=true
 local copiesAfter=F.dupeCopiesLeft(S.getData(),heroId)
-F.setUpgradeStatus("dupe "..heroName.." +"..before.." to +"..after.."/5 via "..via..(copiesAfter~=nil and (", copies left "..copiesAfter) or ""))
+local maxedAfter,totalAfter=dupeProgress()
+F.setUpgradeStatus("dupe all "..maxedAfter.."/"..totalAfter.." maxed, "..heroName.." +"..before.." to +"..after.."/5 via "..via..(copiesAfter~=nil and (", copies left "..copiesAfter) or ""))
 if after>=5 then break end
 else
 local reason=F.dupeReason(ok,res,before,after)
 table.insert(blockedNotes,heroName.." +"..before.."/5 "..reason)
-F.setUpgradeStatus("dupe "..heroName.." +"..before.."/5 blocked, "..reason..copyText..", next hero, retry in 60s, toggle stays on")
+local maxedBlocked,totalBlocked=dupeProgress()
+F.setUpgradeStatus("dupe all "..maxedBlocked.."/"..totalBlocked.." maxed, "..heroName.." +"..before.."/5 skipped, "..reason..copyText..", next hero, retry in 60s, toggle stays on")
 break
 end
 if not F.waitWhile(math.random(1,2),"dupe5") then break end
@@ -3615,10 +3635,11 @@ if F.heroStars(check,id)<5 then left=left+1 end
 end
 end
 if left==0 then
-F.setUpgradeStatus("dupe +5 done for team, auto stays on")
+local maxedDone,totalDone=dupeProgress()
+F.setUpgradeStatus("dupe all done, "..maxedDone.."/"..totalDone.." heroes maxed +5, auto stays on")
 if not F.waitWhile(60,"dupe5") then break end
 elseif not progressed then
-F.setUpgradeStatus("dupe +5 waiting: "..table.concat(blockedNotes,"; "):sub(1,180)..", retry in 60s, toggle stays on")
+F.setUpgradeStatus("dupe all waiting: "..table.concat(blockedNotes,"; "):sub(1,180)..", retry in 60s, toggle stays on")
 if not F.waitWhile(60,"dupe5") then break end
 else
 if not F.waitWhile(math.random(1,2),"dupe5") then break end
@@ -3767,13 +3788,47 @@ if role=="dps" then return crest.id=="crest_drums" end
 if role=="tank" then return crest.id=="crest_moon" or crest.id=="crest_dragon" end
 return crest.id=="crest_twin" or crest.id=="crest_moon"
 end
+function F.crestRarityName(r)
+return ({[0]="None",[1]="Rare",[2]="Epic",[3]="Legendary",[4]="Mythic",[5]="Secret"})[r or 0] or ("r"..tostring(r))
+end
+function F.crestChoose(role,crest,current)
+if not crest then return "roll","no new crest readable" end
+local oldR=current and current.r or 0
+if crest.r>=3 then
+if oldR>=4 and crest.r<oldR then return "old","old "..F.crestRarityName(oldR).." beats new "..F.crestRarityName(crest.r) end
+return "new","new "..F.crestRarityName(crest.r).." is Legendary or above"
+end
+if crest.r>=2 and crest.r>oldR then return "new","new Epic beats old "..F.crestRarityName(oldR) end
+if crest.r>=2 and crest.r==oldR and F.crestRoleFit(role,crest) and not (current and F.crestRoleFit(role,current)) then return "new","new Epic fits "..role.." better" end
+if crest.r<oldR then return "old","old "..F.crestRarityName(oldR).." beats new "..F.crestRarityName(crest.r) end
+if crest.r<2 and oldR<2 then return "roll","both below Epic, keep rolling" end
+return "old","old "..F.crestRarityName(oldR).." kept over new "..F.crestRarityName(crest.r)
+end
 function F.crestAccept(role,crest,current)
-if not crest then return false end
-if current and current.r>=4 and crest.r<current.r then return false end
-if crest.r>=farm.crestMinR and F.crestRoleFit(role,crest) then return true end
-if current and crest.r>current.r and crest.r>=3 then return true end
-if not current and crest.r>=farm.crestMinR then return true end
-return false
+local choice=F.crestChoose(role,crest,current)
+return choice=="new"
+end
+function F.crestPromptChoice(choice)
+local clicked=false
+pcall(function()
+local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not pg then return end
+for _,obj in ipairs(pg:GetDescendants()) do
+if obj:IsA("TextButton") and obj.Visible then
+local t=string.lower(obj.Text or "")
+local isNew=string.find(t,"take new",1,true) or string.find(t,"keep new",1,true) or t=="new"
+local isOld=string.find(t,"take old",1,true) or string.find(t,"keep old",1,true) or t=="old"
+if (choice=="new" and isNew) or (choice=="old" and isOld) then
+if type(firesignal)=="function" then firesignal(obj.MouseButton1Click) clicked=true
+elseif type(getconnections)=="function" then
+for _,c in ipairs(getconnections(obj.MouseButton1Click)) do pcall(function() c:Fire() end) clicked=true end
+end
+if clicked then break end
+end
+end
+end
+end)
+return clicked
 end
 function F.crestTeamOrder(data)
 local ranked=F.rankedHeroes(data)
@@ -3814,20 +3869,37 @@ return false,msg
 end
 farm.crestRolls=farm.crestRolls+1
 task.wait(0.5)
-local rolled=F.crestParse(res)
+local rolled=nil
+if type(res)=="table" then
+rolled=F.crestParse(res.new) or F.crestParse(res.rolled) or F.crestParse(res.result)
+local oldFromRes=F.crestParse(res.old) or F.crestParse(res.current) or F.crestParse(res.previous)
+if oldFromRes then current=oldFromRes end
+end
+if not rolled then rolled=F.crestParse(res) end
 if not rolled then
 local fresh=S.getData()
 rolled=F.currentCrest(fresh,hero.id)
 if rolled and current and rolled.id==current.id then rolled=nil end
 end
 local left=(S.getData() and tonumber(S.getData().crestTokens)) or tokens-1
-if rolled and F.crestAccept(hero.role,rolled,current) then
+local choice,why=F.crestChoose(hero.role,rolled,current)
+local oldText=current and (current.name.." "..F.crestRarityName(current.r)) or "none"
+local newText=rolled and (rolled.name.." "..F.crestRarityName(rolled.r)) or "unknown"
+if choice=="new" then
+local prompted=F.crestPromptChoice("new")
+local kgood,kmsg=true,"prompt"
+if not prompted then
 local kok,kres=F.invokeRemote("Crest","keep")
-local kgood,kmsg=F.responseState(kok,kres)
-F.setCrestStatus(hero.name.." ("..hero.role..") crest "..rolled.name.." r"..rolled.r..(kgood and" kept"or" keep rejected: "..kmsg)..", rolls "..farm.crestRolls..", tokens "..left)
-return kgood,kmsg
+kgood,kmsg=F.responseState(kok,kres)
 end
-F.setCrestStatus(hero.name.." ("..hero.role..") rolled "..(rolled and (rolled.name.." r"..rolled.r) or "unknown")..", below target, rolls "..farm.crestRolls..", tokens "..left)
+F.setCrestStatus(hero.name.." ("..hero.role..") took NEW "..newText.." over old "..oldText..", "..why..(kgood and""or", keep rejected: "..kmsg)..", rolls "..farm.crestRolls..", tokens "..left)
+return kgood,kmsg
+elseif choice=="old" then
+F.crestPromptChoice("old")
+F.setCrestStatus(hero.name.." ("..hero.role..") took OLD "..oldText.." over new "..newText..", "..why..", rolls "..farm.crestRolls..", tokens "..left)
+return true,"old"
+end
+F.setCrestStatus(hero.name.." ("..hero.role..") rolled new "..newText.." vs old "..oldText..", "..why..", rolls "..farm.crestRolls..", tokens "..left)
 return true,"reroll"
 end
 function F.startCrestsLoop()
@@ -4811,15 +4883,15 @@ else
 F.setUpgradeStatus("level 80 auto off")
 end
 end)
-S.toggleRowLabel(UI.upgradesCard,"Auto Dupe +5",156)
+S.toggleRowLabel(UI.upgradesCard,"Auto Dupe All +5",156)
 UI.dupe5Toggle=S.toggle(UI.upgradesCard,UDim2.new(1,-18,0,174),false,
 function(a)
 farm.dupe5=a
 if a then
-F.setUpgradeStatus("dupe +5 auto on, checking team")
+F.setUpgradeStatus("dupe all +5 auto on, team first then every owned hero")
 F.startDupe5Loop()
 else
-F.setUpgradeStatus("dupe +5 auto off")
+F.setUpgradeStatus("dupe all +5 auto off")
 end
 end)
 S.toggleRowLabel(UI.upgradesCard,"Auto Gear +5",200)
@@ -4852,10 +4924,10 @@ end)
 UI.crestMinButton=S.field(UI.crestsCard,"Minimum Rarity","Legendary",156)
 UI.crestReserveButton=S.field(UI.crestsCard,"Token Reserve","0",222)
 UI.bindDropdown(UI.crestMinButton,
-function()return{"Legendary","Mythic","Secret"}end,
-function()return farm.crestMinR>=5 and"Secret"or farm.crestMinR>=4 and"Mythic"or"Legendary"end,
+function()return{"Epic","Legendary","Mythic","Secret"}end,
+function()return farm.crestMinR>=5 and"Secret"or farm.crestMinR>=4 and"Mythic"or farm.crestMinR<=2 and"Epic"or"Legendary"end,
 function(_,a)
-farm.crestMinR=a=="Secret"and 5 or a=="Mythic"and 4 or 3
+farm.crestMinR=a=="Secret"and 5 or a=="Mythic"and 4 or a=="Epic"and 2 or 3
 F.setCrestStatus("crest minimum "..a)
 end)
 UI.bindDropdown(UI.crestReserveButton,
@@ -5370,7 +5442,7 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story easy to hard. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe +5, gear +5, crests, claim, hatch, anti AFK, summon x50 standard. Eat Taiyaki manually.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story easy to hard. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, crests, claim, hatch, anti AFK, summon x50 standard. Eat Taiyaki manually.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
@@ -5662,7 +5734,7 @@ local banners=F.bannerList()
 setText(UI.bannerButton,banners[farm.bannerIndex]and banners[farm.bannerIndex].name or"Standard")
 setText(UI.gemFloorButton,farm.gemFloor)
 setText(UI.slot4Button,farm.slot4)
-setText(UI.crestMinButton,farm.crestMinR>=5 and"Secret"or farm.crestMinR>=4 and"Mythic"or"Legendary")
+setText(UI.crestMinButton,farm.crestMinR>=5 and"Secret"or farm.crestMinR>=4 and"Mythic"or farm.crestMinR<=2 and"Epic"or"Legendary")
 setText(UI.crestReserveButton,farm.crestReserve)
 if farm.elemBoss=="None"then farm.elemBoss=nil end
 if farm.rushBoss=="None"then farm.rushBoss=nil end
