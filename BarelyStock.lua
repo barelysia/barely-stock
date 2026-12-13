@@ -279,34 +279,41 @@ AutoButtonColor=false,
 ZIndex=5,
 },h)
 S.corner(b,15)
-S.stroke(b,Color3.fromRGB(43,43,43))
+S.stroke(b,Color3.fromRGB(58,58,58))
 local f=new("Frame",{
 Active=false,
 BackgroundColor3=C.knobOff,
+BackgroundTransparency=0,
 BorderSizePixel=0,
-Size=UDim2.new(0,24,0,24),
-Position=UDim2.new(0,3,0.5,0),
+Size=UDim2.new(0,26,0,26),
+Position=UDim2.new(0,2,0.5,0),
 AnchorPoint=Vector2.new(0,0.5),
+ZIndex=7,
 },b)
-S.corner(f,12)
-local a=S.label(b,"OFF",UDim2.new(0,30,1,0),
-UDim2.new(1,-33,0,0),10,C.muted,true,Enum.TextXAlignment.Center)
+S.corner(f,13)
+local a=S.label(b,"OFF",UDim2.new(0,32,1,0),
+UDim2.new(1,-34,0,0),10,Color3.fromRGB(168,168,168),true,
+Enum.TextXAlignment.Center)
+a.ZIndex=8
+a.TextTruncate=Enum.TextTruncate.None
 local c=g and true or false
 local function e()
 if c then
 b.BackgroundColor3=Color3.fromRGB(255,255,255)
 f.BackgroundColor3=Color3.fromRGB(0,0,0)
-f.Position=UDim2.new(1,-27,0.5,0)
+f.BackgroundTransparency=0
+f.Position=UDim2.new(1,-28,0.5,0)
 a.Text="ON"
 a.TextColor3=Color3.fromRGB(0,0,0)
-a.Position=UDim2.new(0,3,0,0)
+a.Position=UDim2.new(0,2,0,0)
 else
 b.BackgroundColor3=C.toggleOff
 f.BackgroundColor3=C.knobOff
-f.Position=UDim2.new(0,3,0.5,0)
+f.BackgroundTransparency=0
+f.Position=UDim2.new(0,2,0.5,0)
 a.Text="OFF"
-a.TextColor3=C.muted
-a.Position=UDim2.new(1,-33,0,0)
+a.TextColor3=Color3.fromRGB(168,168,168)
+a.Position=UDim2.new(1,-34,0,0)
 end
 end
 e()
@@ -940,17 +947,23 @@ UI.runStage("brand-tabs",function()
 UI.logoBox=new("Frame",{
 BackgroundColor3=Color3.fromRGB(13,13,13),
 BorderSizePixel=0,
-Size=UDim2.new(0,38,0,38),
-Position=UDim2.new(0,16,0,16),
+Size=UDim2.new(0,30,0,30),
+Position=UDim2.new(0,12,0,17),
 },UI.sidebar)
-S.corner(UI.logoBox,10)
+S.corner(UI.logoBox,9)
 S.stroke(UI.logoBox)
 S.label(UI.logoBox,"\u{25C7}",UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),
-20,C.text,true,Enum.TextXAlignment.Center)
-S.label(UI.sidebar,"Barely Hub",UDim2.new(1,-70,0,22),
-UDim2.new(0,64,0,16),15,C.text,true)
-S.label(UI.sidebar,"by barelysia",UDim2.new(1,-70,0,16),
-UDim2.new(0,64,0,38),10,C.muted,false)
+16,C.text,true,Enum.TextXAlignment.Center)
+UI.brandTitle=S.label(UI.sidebar,"Barely Hub",UDim2.new(1,-58,0,22),
+UDim2.new(0,50,0,15),15,C.text,true)
+UI.brandTitle.TextTruncate=Enum.TextTruncate.None
+UI.brandTitle.TextScaled=true
+new("UITextSizeConstraint",{MaxTextSize=15,MinTextSize=10},UI.brandTitle)
+UI.brandSub=S.label(UI.sidebar,"by barelysia",UDim2.new(1,-58,0,16),
+UDim2.new(0,50,0,37),10,C.muted,false)
+UI.brandSub.TextTruncate=Enum.TextTruncate.None
+UI.brandSub.TextScaled=true
+new("UITextSizeConstraint",{MaxTextSize=10,MinTextSize=8},UI.brandSub)
 UI.content=new("Frame",{
 BackgroundTransparency=1,
 Size=UDim2.new(0.81,0,1,0),
