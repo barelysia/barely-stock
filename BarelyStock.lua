@@ -73,7 +73,7 @@ Position=h,
 Text=e,
 TextSize=a or 14,
 TextColor3=c or C.text,
-Font=g and Enum.Font.GothamSSm or Enum.Font.GothamMedium,
+Font=g and Enum.Font.GothamBold or Enum.Font.GothamMedium,
 TextXAlignment=d or Enum.TextXAlignment.Left,
 TextYAlignment=Enum.TextYAlignment.Center,
 TextTruncate=Enum.TextTruncate.AtEnd,
@@ -142,6 +142,26 @@ end
 UI.dropdownOverlay=nil
 UI.dropdownPanel=nil
 UI.dropdownList=nil
+UI.stageName="boot"
+function UI.stage(a)
+UI.stageName=a
+print("[Barely Hub] stage "..a)
+end
+function UI.fail(a)
+print("[Barely Hub] ERROR "..tostring(a))
+if UI.errorLabel then
+UI.errorLabel.Text="[Barely Hub] Error: "..tostring(a)
+UI.errorLabel.Visible=true
+end
+end
+function UI.runStage(a,b)
+UI.stage(a)
+local c,d=pcall(b)
+if not c then
+UI.fail(a..": "..tostring(d))
+end
+return c
+end
 function UI.closeDropdown()
 if UI.dropdownOverlay then
 UI.dropdownOverlay.Visible=false
@@ -782,7 +802,12 @@ UI.guiParent=gethui()
 end
 end)
 if not UI.guiParent then
-UI.guiParent=LocalPlayer:WaitForChild("PlayerGui")
+UI.guiParent=LocalPlayer:WaitForChild("PlayerGui",10)
+if not UI.guiParent then
+pcall(function()
+UI.guiParent=game:GetService("CoreGui")
+end)
+end
 end
 UI.previous=UI.guiParent:FindFirstChild("BarelyStockGui")
 if UI.previous then
@@ -843,6 +868,63 @@ new("UISizeConstraint",{
 MaxSize=Vector2.new(1240,780),
 MinSize=Vector2.new(560,420),
 },UI.window)
+UI.stage("shell")
+UI.errorLabel=new("TextLabel",{
+BackgroundColor3=Color3.fromRGB(40,10,10),
+BorderSizePixel=0,
+Size=UDim2.new(1,-40,0,64),
+Position=UDim2.new(0,20,0,70),
+Text="",
+TextSize=13,
+TextColor3=Color3.fromRGB(255,150,150),
+Font=Enum.Font.Gotham,
+TextWrapped=true,
+TextXAlignment=Enum.TextXAlignment.Left,
+TextYAlignment=Enum.TextYAlignment.Top,
+Visible=false,
+ZIndex=99,
+},UI.window)
+UI.reopen=new("TextButton",{
+BackgroundColor3=Color3.fromRGB(0,0,0),
+BorderSizePixel=0,
+Size=UDim2.new(0,56,0,56),
+Position=UDim2.new(0,16,0.42,0),
+AnchorPoint=Vector2.new(0,0.5),
+Text="",
+AutoButtonColor=false,
+Visible=true,
+ZIndex=95,
+},UI.gui)
+S.corner(UI.reopen,18)
+S.stroke(UI.reopen,Color3.fromRGB(207,207,207))
+for _,a in ipairs({{-13,-13},{2,-13},{-13,2},{2,2}})do
+local b=new("Frame",{
+BackgroundColor3=Color3.fromRGB(255,255,255),
+BorderSizePixel=0,
+Size=UDim2.new(0,11,0,11),
+Position=UDim2.new(0.5,a[1],0.5,a[2]),
+ZIndex=96,
+},UI.reopen)
+S.corner(b,3)
+end
+UI.earlyConn=S.connect(UI.reopen.MouseButton1Click,function()
+if UI.setMenuVisible then
+UI.toggleMenu()
+else
+UI.window.Visible=not UI.window.Visible
+end
+end)
+UI.watermarkBar=new("Frame",{
+BackgroundColor3=Color3.fromRGB(0,0,0),
+BackgroundTransparency=0.12,
+BorderSizePixel=0,
+Size=UDim2.new(0,340,0,34),
+Position=UDim2.new(0,12,1,-46),
+},UI.gui)
+S.corner(UI.watermarkBar,8)
+UI.watermark=S.label(UI.watermarkBar,"Barely Hub | Anime Pixel Legends",
+UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
+Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
 UI.sidebar=new("Frame",{
 BackgroundColor3=C.sidebar,
 BorderSizePixel=0,
@@ -854,6 +936,7 @@ BorderSizePixel=0,
 Size=UDim2.new(0,1,1,0),
 Position=UDim2.new(1,-1,0,0),
 },UI.sidebar)
+UI.runStage("brand-tabs",function()
 UI.logoBox=new("Frame",{
 BackgroundColor3=Color3.fromRGB(13,13,13),
 BorderSizePixel=0,
@@ -945,6 +1028,8 @@ Visible=false,
 },UI.content)
 UI.pages[a]=g
 end
+end)
+UI.runStage("chrome",function()
 UI.accountChip=new("Frame",{
 BackgroundColor3=C.card,
 BorderSizePixel=0,
@@ -1009,6 +1094,7 @@ ZIndex=5,
 UI.makeDraggable(UI.window,UI.dragHandle)
 UI.makeDraggable(UI.window,UI.sidebar)
 UI.sessionStart=os.clock()
+if not UI.reopen then
 UI.reopen=new("TextButton",{
 BackgroundColor3=Color3.fromRGB(0,0,0),
 BorderSizePixel=0,
@@ -1031,6 +1117,7 @@ Position=UDim2.new(0.5,a[1],0.5,a[2]),
 ZIndex=96,
 },UI.reopen)
 S.corner(b,3)
+end
 end
 UI.statusPill=new("TextButton",{
 BackgroundColor3=Color3.fromRGB(0,0,0),
@@ -1104,10 +1191,15 @@ end
 function UI.toggleMenu()
 UI.setMenuVisible(not UI.window.Visible)
 end
+if UI.earlyConn then
+UI.earlyConn:Disconnect()
+UI.earlyConn=nil
+end
 UI.makeDraggable(UI.reopen,UI.reopen,UI.toggleMenu)
 S.connect(UI.statusPill.MouseButton1Click,function()
 UI.setMenuVisible(true)
 end)
+if not UI.watermarkBar then
 UI.watermarkBar=new("Frame",{
 BackgroundColor3=Color3.fromRGB(0,0,0),
 BackgroundTransparency=0.12,
@@ -1119,9 +1211,12 @@ S.corner(UI.watermarkBar,8)
 UI.watermark=S.label(UI.watermarkBar,"Barely Hub | Anime Pixel Legends",
 UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
 Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
+end
 S.connect(UI.hideButton.MouseButton1Click,function()
 UI.setMenuVisible(false)
 end)
+end)
+UI.runStage("home",function()
 UI.home=UI.pages.Home
 UI.homeScroll=new("ScrollingFrame",{
 BackgroundTransparency=1,
@@ -1219,6 +1314,8 @@ end
 UI.statLabels[c[2]].Text=S.compact(a or 0)
 end
 end
+end)
+UI.runStage("stock",function()
 UI.stock=UI.pages.Stock
 UI.stockRefresh=S.button(UI.stock,"Refresh",UDim2.new(0,110,0,36),
 UDim2.new(1,-110,0,0))
@@ -1313,6 +1410,8 @@ end
 S.connect(UI.stockRefresh.MouseButton1Click,function()
 task.spawn(UI.refreshStock)
 end)
+end)
+UI.runStage("monitor",function()
 UI.monitor=UI.pages.Monitor
 UI.monitorCard=S.card(UI.monitor,UDim2.new(1,0,0,330),UDim2.new(0,0,0,0))
 S.label(UI.monitorCard,"Dashboard Sync",UDim2.new(1,-36,0,26),
@@ -1457,6 +1556,8 @@ task.spawn(function()
 S.sendOnce(true)
 end)
 end)
+end)
+UI.runStage("settings",function()
 UI.settings=UI.pages.Settings
 UI.settingsCard=S.card(UI.settings,UDim2.new(1,0,0,250),UDim2.new(0,0,0,0))
 S.label(UI.settingsCard,"Menu",UDim2.new(1,-36,0,26),
@@ -1498,6 +1599,8 @@ S.connect(UI.stopAllButton.MouseButton1Click,function()
 S.notify("Barely Stock","Stopped. Execute again to reopen.")
 S.cleanup()
 end)
+end)
+UI.stage("farm")
 UI.farmPage=UI.pages.Farm
 UI.farmScroll=new("ScrollingFrame",{
 BackgroundTransparency=1,
@@ -4120,6 +4223,7 @@ end
 task.wait(5)
 end
 end)
+UI.stage("ready")
 UI.showTab("Home")
 task.spawn(UI.refreshHome)
 S.notify("Barely Stock","GUI loaded. Open the Monitor tab to start syncing.")
