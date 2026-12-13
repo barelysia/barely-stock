@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-waveexit"
+S.version="v2026.12.14-storygate"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -1890,6 +1890,11 @@ waveNoteAt=0,
 storyBlockSince=0,
 storyBlockKey="",
 storyBlockLeaveAt=0,
+bagFullUntil=0,
+bagFullReason="",
+crestPromptCheckedAt=0,
+crestPromptNote="",
+storyStartNote="",
 }
 F.farmLoops={claim=false,hatch=false,afk=false,raid=false,summon=false,bestHeroes=false,bestPet=false,bestGear=false,level80=false,dupe5=false,gear5=false,crests=false,priority=false,elemRush=false,bossRush=false,worldBoss=false,guildBoss=false,secretBoss=false,specials=false,gearAbilities=false,chapterRun=false,waveFarm=false,arena=false,recovery=false}
 UI.farmUiRefs={}
@@ -2279,17 +2284,22 @@ F.setWaveNote(blocker.." still showing, checking Story transition ("..math.floor
 return "waiting"
 end
 if kind=="wave" and pendingFor>=15 then
+local starsNow=F.storyStarsAt(data,pending.target,pending.diff)
+if starsNow>pending.stars then
+F.adaptCheck(data)
+return "waiting"
+end
 F.adapt().pending=nil
 if F.priorityLast then F.priorityLast.storyPriority=0 end
-local attempted,result=F.leaveWaveForStory("Story start did not leave Infinity",true)
-F.setWaveNote(blocker.." blocked Story start for "..blockedFor.."s, "..(result=="left wave" and "left Infinity, retrying Story" or "exit attempted, retrying Story"))
-return attempted and "retry-story" or "blocked"
+if F.resolveCrestPrompt then F.resolveCrestPrompt("Story transition check",true) end
+F.setWaveNote("Story start accepted but no transition in 15s, Infinity HUD still showing. Server reply: "..tostring(farm.storyStartNote or "unknown")..". Retrying Story diff 1 first unfinished stage")
+return "retry-story"
 end
 end
 if pending and pending.mode~="Story" then
 if blockedFor>=60 and now-(farm.storyBlockLeaveAt or 0)>=60 then
 farm.storyBlockLeaveAt=now
-if kind=="wave" then F.leaveWaveForStory("non-Story battle blocked Story 60s",true)
+if kind=="wave" then if F.resolveCrestPrompt then F.resolveCrestPrompt("Story blocked check",true) end
 elseif kind=="raid" then F.leaveRaidForStory("non-Story battle blocked Story 60s") end
 F.setWaveNote(blocker.." blocked Story for "..blockedFor.."s, leave attempted once")
 return "blocked"
@@ -2298,10 +2308,9 @@ F.setWaveNote(blocker.." is active, Story waiting ("..blockedFor.."s, "..tostrin
 return "blocked"
 end
 if kind=="wave" then
-local attempted,result=F.leaveWaveForStory("Story First",false)
-if result=="left wave" then return "retry-story" end
-if attempted then return "blocked" end
-return "blocked"
+farm.storyBlockSince=0
+farm.storyBlockKey=""
+return nil
 end
 if kind=="raid" then
 F.leaveRaidForStory("Story First")
@@ -2353,6 +2362,10 @@ end
 F.farmLoops.hatch=true
 task.spawn(function()
 while S.alive and farm.hatch do
+if F.bagFullActive and F.bagFullActive() then
+F.refreshFarmStatus("hatch paused, bag full: "..tostring(farm.bagFullReason))
+if not F.waitWhile(30,"hatch") then break end
+else
 local d=S.getData()
 local b=false
 if d then
@@ -2382,6 +2395,7 @@ end
 end
 if not b then
 F.refreshFarmStatus("no eggs to hatch")
+end
 end
 if not F.waitWhile(math.random(20,40),"hatch")then
 break
@@ -2457,6 +2471,7 @@ end)
 return a,c
 end
 function F.startRaidOnce()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before raid start",true) end
 local gateOpen,gateReason=F.raidGateOpen()
 if not gateOpen then
 F.killGameAutos("raid gate closed")
@@ -2622,7 +2637,10 @@ local b=0
 while S.alive and farm.summon do
 local j=S.getData()
 local f=j and tonumber(j.gems)or nil
-if not f then
+if F.bagFullActive and F.bagFullActive() then
+F.refreshFarmStatus("summon paused, bag full: "..tostring(farm.bagFullReason))
+if not F.waitWhile(30,"summon") then break end
+elseif not f then
 F.refreshFarmStatus("summon waiting for data")
 if not F.waitWhile(10,"summon")then
 break
@@ -2720,19 +2738,52 @@ return c
 end
 return nil
 end
+function F.responseReason(a)
+if a==nil then return "no reply" end
+if type(a)=="table" then
+local parts={}
+if a.ok~=nil then table.insert(parts,"ok="..tostring(a.ok)) end
+for _,k in ipairs({"msg","message","error","reason","code","err"}) do
+local v=a[k]
+if v~=nil and tostring(v)~="" then table.insert(parts,k.."="..tostring(v):sub(1,120)) end
+end
+if #parts>0 then return table.concat(parts,", ") end
+local n=0
+for _ in pairs(a) do n=n+1 end
+return "table "..n.." entries, no ok/msg fields"
+end
+return tostring(a):sub(1,120)
+end
 function F.responseState(b,a)
 if not b then
-return false,F.shortResult(a)
+return false,F.responseReason(a)
 end
 if type(a)=="table"then
 if a.ok==false then
-return false,F.shortResult(a)
+return false,F.responseReason(a)
 end
-if type(a.msg)=="string"and a.ok~=true then
-return false,a.msg:sub(1,80)
+if (type(a.msg)=="string" or type(a.message)=="string" or type(a.error)=="string") and a.ok~=true then
+return false,F.responseReason(a)
 end
 end
-return true,F.shortResult(a)
+return true,F.responseReason(a)
+end
+function F.isBagFullText(t)
+local low=string.lower(tostring(t or ""))
+return string.find(low,"bag full",1,true) or string.find(low,"bag is full",1,true) or string.find(low,"inventory full",1,true) or string.find(low,"storage full",1,true) or string.find(low,"bagcheck",1,true) or string.find(low,"not enough space",1,true) or string.find(low,"no space",1,true)
+end
+function F.markBagFull(reason)
+farm.bagFullUntil=os.clock()+300
+farm.bagFullReason=tostring(reason or "bag full")
+local msg="BAG FULL: "..farm.bagFullReason..", summon and hatch paused 5 min, clear bag space"
+farm.recActivity=msg
+F.refreshFarmStatus(msg)
+F.setCardStatus("story",msg)
+if F.recommendedStatus then F.recommendedStatus() end
+return msg
+end
+function F.bagFullActive()
+return os.clock()<(farm.bagFullUntil or 0)
 end
 function F.heroLevel(a,b)
 if a and type(a.lv)=="table"then
@@ -4008,27 +4059,105 @@ function F.crestAccept(role,crest,current)
 local choice=F.crestChoose(role,crest,current)
 return choice=="new"
 end
-function F.crestPromptChoice(choice)
+function F.gameButtonText(obj)
+local parts={}
+if obj:IsA("TextButton") and obj.Text and obj.Text~="" then table.insert(parts,obj.Text) end
+for _,d in ipairs(obj:GetDescendants()) do
+if d:IsA("TextLabel") and d.Text and d.Text~="" then table.insert(parts,d.Text) end
+end
+return table.concat(parts," ")
+end
+function F.clickGameButton(obj)
 local clicked=false
+if type(firesignal)=="function" then
+local ok=pcall(function() firesignal(obj.MouseButton1Click) end)
+clicked=ok
+end
+if not clicked and type(getconnections)=="function" then
+pcall(function()
+for _,c in ipairs(getconnections(obj.MouseButton1Click)) do
+pcall(function() c:Fire() end)
+clicked=true
+end
+end)
+end
+return clicked
+end
+function F.scanCrestPrompt()
+local promptText=""
+local buttons={old=nil,new=nil}
+local bagFull=false
 pcall(function()
 local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
 if not pg then return end
 for _,obj in ipairs(pg:GetDescendants()) do
-if obj:IsA("TextButton") and obj.Visible then
-local t=string.lower(obj.Text or "")
-local isNew=string.find(t,"take new",1,true) or string.find(t,"keep new",1,true) or t=="new"
-local isOld=string.find(t,"take old",1,true) or string.find(t,"keep old",1,true) or t=="old"
-if (choice=="new" and isNew) or (choice=="old" and isOld) then
-if type(firesignal)=="function" then firesignal(obj.MouseButton1Click) clicked=true
-elseif type(getconnections)=="function" then
-for _,c in ipairs(getconnections(obj.MouseButton1Click)) do pcall(function() c:Fire() end) clicked=true end
+if not (UI.gui and obj:IsDescendantOf(UI.gui)) then
+if obj:IsA("TextLabel") and F.guiVisible(obj) then
+local t=string.upper(obj.Text or "")
+if string.find(t,"CREST",1,true) and (string.find(t,"KEEP OLD",1,true) or string.find(t,"EQUIP NEW",1,true) or string.find(t,"CHANGE",1,true) or string.find(t,"STILL WAITING",1,true)) then
+promptText=promptText.." "..t
 end
-if clicked then break end
+if F.isBagFullText and F.isBagFullText(t) then bagFull=true end
+elseif (obj:IsA("TextButton") or obj:IsA("ImageButton")) and F.guiVisible(obj) then
+local t=string.lower(F.gameButtonText(obj))
+local name=string.lower(obj.Name or "")
+if string.find(t,"keep old",1,true) or string.find(t,"take old",1,true) or t=="old" or string.find(name,"keepold",1,true) then
+buttons.old=buttons.old or obj
+elseif string.find(t,"equip new",1,true) or string.find(t,"take new",1,true) or string.find(t,"keep new",1,true) or t=="new" or string.find(name,"equipnew",1,true) then
+buttons.new=buttons.new or obj
+end
 end
 end
 end
 end)
-return clicked
+local present=promptText~="" or (buttons.old~=nil and buttons.new~=nil)
+return present,promptText,buttons,bagFull
+end
+function F.crestPromptDecision(promptText)
+local t=string.upper(tostring(promptText or ""))
+if string.find(t,"SECRET",1,true) then return "new","new Secret crest, Epic/Legend priority" end
+if string.find(t,"MYTHIC",1,true) then return "new","new Mythic crest, Epic/Legend priority" end
+if string.find(t,"LEGEND",1,true) then return "new","new Legendary crest, Epic/Legend priority" end
+if string.find(t,"EPIC",1,true) then return "new","new Epic crest, Epic/Legend priority" end
+if string.find(t,"COMMON",1,true) then return "old","new Common crest below Epic, keep old" end
+if string.find(t,"RARE",1,true) then return "old","new Rare crest below Epic, keep old" end
+return "old","crest rarity unreadable, keep old to avoid downgrade"
+end
+function F.crestPromptChoice(choice)
+local present,_,buttons=F.scanCrestPrompt()
+if not present then return false end
+local btn=choice=="new" and buttons.new or buttons.old
+if btn then return F.clickGameButton(btn) end
+return false
+end
+function F.resolveCrestPrompt(reason,force)
+if not force and os.clock()-(farm.crestPromptCheckedAt or 0)<2 then return false end
+farm.crestPromptCheckedAt=os.clock()
+local present,promptText,buttons,bagFull=F.scanCrestPrompt()
+if bagFull and F.markBagFull and not F.bagFullActive() then
+F.markBagFull("game GUI says bag full")
+end
+if not present then return false end
+local choice,why=F.crestPromptDecision(promptText)
+local btn=choice=="new" and buttons.new or buttons.old
+local clicked=btn and F.clickGameButton(btn) or false
+task.wait(0.6)
+local still=F.scanCrestPrompt()
+local via=clicked and "GUI button" or "no button found"
+if still and choice=="new" then
+local kok,kres=F.invokeRemote("Crest","keep")
+local kgood,kmsg=F.responseState(kok,kres)
+via=via..", Crest keep "..(kgood and "ok" or ("rejected: "..kmsg))
+task.wait(0.6)
+still=F.scanCrestPrompt()
+end
+local msg="resolved crest prompt ("..tostring(reason or "mode start").."): "..(choice=="new" and "EQUIP NEW" or "KEEP OLD")..", "..why..", via "..via..(still and ", prompt still showing" or ", prompt cleared")
+farm.crestPromptNote=msg
+farm.recActivity=msg
+F.setCrestStatus(msg)
+F.refreshFarmStatus(msg)
+if F.recommendedStatus then F.recommendedStatus() end
+return true,choice,still
 end
 function F.crestTeamOrder(data)
 local ranked=F.rankedHeroes(data)
@@ -4060,6 +4189,8 @@ if tokens<=farm.crestReserve then
 F.setCrestStatus("crests paused, tokens "..tokens.." at reserve "..farm.crestReserve)
 return false,"reserve"
 end
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before crest roll",true) end
+data=S.getData() or data
 local current=F.currentCrest(data,hero.id)
 local ok,res=F.invokeRemote("Crest","roll",hero.id)
 local good,msg=F.responseState(ok,res)
@@ -4099,7 +4230,8 @@ F.crestPromptChoice("old")
 F.setCrestStatus(hero.name.." ("..hero.role..") took OLD "..oldText.." over new "..newText..", "..why..", rolls "..farm.crestRolls..", tokens "..left)
 return true,"old"
 end
-F.setCrestStatus(hero.name.." ("..hero.role..") rolled new "..newText.." vs old "..oldText..", "..why..", rolls "..farm.crestRolls..", tokens "..left)
+local dismissed=F.crestPromptChoice("old")
+F.setCrestStatus(hero.name.." ("..hero.role..") rolled new "..newText.." vs old "..oldText..", "..why..(dismissed and ", prompt resolved KEEP OLD before reroll" or "")..", rolls "..farm.crestRolls..", tokens "..left)
 return true,"reroll"
 end
 function F.startCrestsLoop()
@@ -4287,12 +4419,18 @@ end
 end
 return c
 end
-function F.startStoryOnce()
-local c=S.getData()
-if (farm.recommended or farm.priority) and not farm.waveFarm and not farm.secretActive then
-local _,_,_,_,readyNow=F.recPhase(c)
-if not readyNow then F.leaveWaveForStory("before Story start",false) c=S.getData() end
+function F.firstUnfinishedStage(data)
+local cap=F.storyCap()
+if data and type(data.story)=="table" then
+for i=1,cap do
+if (tonumber(data.story[i]) or tonumber(data.story[tostring(i)]) or 0)==0 then return i end
 end
+end
+return cap
+end
+function F.startStoryOnce()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before Story start",true) end
+local c=S.getData()
 local a=F.storyTargetStage(c)
 local d=F.storyDiffResolved(c)
 if farm.recommended or farm.priority then
@@ -4302,37 +4440,53 @@ F.adapt().reason=why
 farm.storyDiffMode=tostring(d)
 farm.diff=d
 if UI.diffButton then UI.diffButton.Text="   "..d end
-F.adaptBegin("Story",a,d,c)
-farm.recActivity=F.adaptStatusText(c)
-F.setCardStatus("story",F.adaptStatusText(c))
 end
-local e,b=F.invokeRemote("Story","start",a,d)
-local good,msg=F.responseState(e,b)
-local via="start"
+local function tryStart(stage,diff)
+local ok,res=F.invokeRemote("Story","start",stage,diff)
+local good,msg=F.responseState(ok,res)
+farm.storyStartNote="stage "..stage.." diff "..diff.." reply "..msg
+return good,msg
+end
+local good,msg=tryStart(a,d)
+local usedStage,usedDiff=a,d
 if not good then
-local e2,b2=F.invokeRemote("Story","run",a,d)
-local good2,msg2=F.responseState(e2,b2)
-if good2 then e,b,good,msg,via=e2,b2,true,msg2,"run" else msg=msg.." / run: "..msg2 end
+if F.isBagFullText and F.isBagFullText(msg) then F.markBagFull(msg) end
+if F.resolveCrestPrompt then F.resolveCrestPrompt("Story start rejected, retry",true) end
+local retryStage=F.firstUnfinishedStage(S.getData())
+local good2,msg2=tryStart(retryStage,1)
+if good2 then
+good,msg,usedStage,usedDiff=true,msg2,retryStage,1
+a,d=retryStage,1
+else
+msg="first try stage "..a.." diff "..d..": "..msg.." | retry stage "..retryStage.." diff 1: "..msg2
+if F.isBagFullText and F.isBagFullText(msg2) then F.markBagFull(msg2) end
+end
+end
+if farm.recommended or farm.priority then
+if good then
+F.adaptBegin("Story",usedStage,usedDiff,S.getData())
+farm.recActivity="Story start accepted, "..farm.storyStartNote..", waiting transition (Infinity HUD alone is not a blocker)"
+else
+F.adapt().pending=nil
+F.adapt().reason="story start rejected by server: "..msg
+farm.recActivity=F.adapt().reason
+end
+F.setCardStatus("story",F.adaptStatusText(S.getData()))
 end
 if good then
 farm.storyBlockSince=0
 farm.storyBlockKey=""
-F.refreshFarmStatus("story "..via.." stage "..a.." diff "..d
-.." ("..farm.storyPlan..")")
-F.setCardStatus("story","Story stage "..a.." diff "..d.." started via "..via)
+F.refreshFarmStatus("story start stage "..usedStage.." diff "..usedDiff.." accepted, server "..msg)
+F.setCardStatus("story","Story stage "..usedStage.." diff "..usedDiff.." start accepted, server "..msg..", waiting transition")
 else
-if farm.recommended or farm.priority then
-F.adapt().pending=nil
-F.adapt().reason="story start rejected: "..msg..", leaving Infinity and retrying"
-farm.recActivity=F.adapt().reason
-F.leaveWaveForStory("Story start rejected",true)
-end
-F.refreshFarmStatus("story start failed: "..msg)
-F.setCardStatus("story","Story start rejected: "..msg)
+F.refreshFarmStatus("story start rejected: "..msg)
+F.setCardStatus("story","Story start rejected by server: "..msg)
+if F.recommendedStatus then F.recommendedStatus() end
 end
 return good
 end
 function F.startElemOnce()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before elem start",true) end
 local c=S.getData()
 local f=c and tonumber(c.elemKeys)or 0
 if farm.elemUseKeys and f<=0 then
@@ -4355,6 +4509,7 @@ F.refreshFarmStatus("elem rush "..(b and"started"or("rejected: "..d)))
 return b
 end
 function F.startBossRushOnce()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before boss rush start",true) end
 local e=F.moduleKeyList("Shared.BossRush",{})
 local c=farm.rushBoss or e[1]
 local f,a
@@ -4380,6 +4535,7 @@ F.refreshFarmStatus("boss rush "..(b and"started"or("rejected: "..d)))
 return b
 end
 function F.startWorldBossOnce()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before world boss start",true) end
 local c,b=F.invokeRemote("WorldBoss","view")
 if c and type(b)=="table"then
 local a=string.lower(tostring(b.state or b.status or""))
@@ -4434,6 +4590,7 @@ end
 return active
 end
 function F.startSecretOnce()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before secret boss start",true) end
 if os.clock()<(farm.secretBackoffUntil or 0) then
 F.setCardStatus("bosses","Secret Boss backoff, retry soon")
 return false
@@ -4465,6 +4622,7 @@ return a
 end
 F.guildRejects=0
 function F.startGuildOnce()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before guild boss start",true) end
 local d=S.getData()
 if d and(d.guild==nil or d.guild==""or d.guild==false)then
 F.setCardStatus("bosses","Guild Boss: no guild readable")
@@ -4504,6 +4662,7 @@ end
 return false
 end
 function F.startChapterOnce()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before chapter start",true) end
 if farm.runLimit>0 and farm.chapterRuns>=farm.runLimit then
 farm.chapterRun=false
 if UI.farmUiRefs.chapterToggle then
@@ -4533,6 +4692,7 @@ F.farmLoops[a]=true
 task.spawn(function()
 while S.alive and farm[a]do
 if not farm.priority and not F.resting()then
+if F.resolveCrestPrompt then pcall(F.resolveCrestPrompt,"before mode start",false) end
 pcall(d)
 end
 if not F.waitWhile(math.random(b,c),a)then
@@ -4576,6 +4736,7 @@ local a=nil
 local secretOn=(farm.secretBoss or farm.recommended) and F.secretBossCheck(false)
 local recReady=true
 local pdata=S.getData()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("priority guard",false) end
 F.adaptCheck(pdata)
 if farm.recommended or farm.priority then
 local _,_,_,_,rdy=F.recPhase(pdata)
@@ -5551,7 +5712,8 @@ farm.waveNote=""
 farm.storyBlockSince=0
 farm.storyBlockKey=""
 F.killGameAutos("Recommended on")
-if not F.raidGateOpen() then F.leaveRaidForStory("Recommended on, gate closed") F.leaveWaveForStory("Recommended on, Story First",true) end
+if not F.raidGateOpen() then F.leaveRaidForStory("Recommended on, gate closed") end
+if F.resolveCrestPrompt then F.resolveCrestPrompt("Recommended on",true) end
 end
 farm.battle=state
 if UI.battleToggle then UI.battleToggle.set(state) end
@@ -5607,9 +5769,10 @@ if state then F.startDupe5Loop() end
 farm.gear5=state
 if UI.gear5Toggle then UI.gear5Toggle.set(state) end
 if state then F.startGear5Loop() end
-farm.crests=state
-if UI.crestsToggle then UI.crestsToggle.set(state) end
-if state then F.startCrestsLoop() end
+if state then
+farm.crests=false
+if UI.crestsToggle then UI.crestsToggle.set(false) end
+end
 farm.secretBoss=state
 if UI.secretToggle then UI.secretToggle.set(state) end
 if state then F.startModeLoop("secretBoss",30,60,function() if F.secretBossCheck(true) or farm.secretBoss then F.startSecretOnce() end end) end
@@ -5648,6 +5811,7 @@ end
 if not gateNow and inRaid then F.leaveRaidForStory("guard, gate closed") end
 end
 F.secretBossCheck(false)
+if F.resolveCrestPrompt then F.resolveCrestPrompt("Recommended guard",false) end
 local _,_,_,_,readyGuard=F.recPhase(data)
 F.handleStoryBlocker(data,readyGuard,farm.secretActive)
 F.adaptCheck(data)
@@ -5678,7 +5842,7 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Priority: Secret Boss first, leave Infinity Wave, then finish Story easy to hard. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, crests, claim, hatch, anti AFK, summon x50 standard. Eat Taiyaki manually.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story from Infinity hub easy to hard. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests are manual-only, preset does not roll crests, but a pending crest prompt is auto-resolved so it never blocks Story. Eat Taiyaki manually.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
@@ -6007,12 +6171,17 @@ retryDefeat=UI.retryToggle,useRevive=UI.reviveToggle,raidRotate=UI.rotateToggle,
 raidPowerDiff=UI.powerDiffToggle,
 }
 for k,ref in pairs(map)do tog(ref,d[k])end
+if farm.recommended then
+farm.crests=false
+if UI.crestsToggle then UI.crestsToggle.set(false) end
+end
 if d.storyMode~=nil then F.applyStoryMode(d.storyMode,true)end
 if profile.monitor~=nil and S.setMonitoring then S.setMonitoring(profile.monitor)end
 if farm.recommended or farm.priority then
 farm.manualRaid=false
 F.killGameAutos("profile loaded")
-if not F.raidGateOpen() then F.leaveRaidForStory("profile loaded, gate closed") F.leaveWaveForStory("profile loaded, Story First",true) end
+if not F.raidGateOpen() then F.leaveRaidForStory("profile loaded, gate closed") end
+if F.resolveCrestPrompt then F.resolveCrestPrompt("profile loaded",true) end
 end
 F.refreshFarmStatus("profile loaded "..S.version)
 end
