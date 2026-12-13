@@ -1,0 +1,1128 @@
+-- Barely Stock in-game GUI for Anime Pixel Legends.
+-- Read-only stock monitoring with a script-hub style window: sidebar tabs,
+-- account stats, a live stock list, and monitor controls that send
+-- snapshots to your own dashboard server. Fires no remotes and changes
+-- no game state.
+--
+-- Config: replace the two placeholders below with your dashboard URL
+-- (for example http://192.168.1.10:3000) and your STOCK_TOKEN, or type
+-- them into the Monitor tab in game.
+
+local CONFIG_URL = "__STOCK_URL__"
+local CONFIG_TOKEN = "__STOCK_TOKEN__"
+local INTERVAL_SECONDS = 30
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local HttpService = game:GetService("HttpService")
+local UserInputService = game:GetService("UserInputService")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+local StarterGui = game:GetService("StarterGui")
+local LocalPlayer = Players.LocalPlayer
+
+-- Replace any previous instance cleanly when re-executed.
+local genv = (getgenv and getgenv()) or _G
+if genv.__BarelyStockCleanup then
+	pcall(genv.__BarelyStockCleanup)
+end
+
+local connections = {}
+local function connect(signal, fn)
+	local conn = signal:Connect(fn)
+	table.insert(connections, conn)
+	return conn
+end
+
+local function notify(title, text)
+	pcall(function()
+		StarterGui:SetCore("SendNotification", {
+			Title = title,
+			Text = text,
+			Duration = 5,
+		})
+	end)
+end
+
+-- Palette matched to the reference style: near-black window, lighter
+-- sidebar, dark cards, muted labels, white values.
+local C = {
+	window = Color3.fromRGB(10, 10, 12),
+	sidebar = Color3.fromRGB(17, 17, 20),
+	card = Color3.fromRGB(26, 26, 30),
+	cardAlt = Color3.fromRGB(32, 32, 37),
+	border = Color3.fromRGB(46, 46, 54),
+	text = Color3.fromRGB(245, 245, 248),
+	muted = Color3.fromRGB(150, 150, 160),
+	accent = Color3.fromRGB(232, 179, 75),
+	green = Color3.fromRGB(120, 220, 160),
+	red = Color3.fromRGB(255, 110, 110),
+	toggleOff = Color3.fromRGB(52, 52, 60),
+	knobOff = Color3.fromRGB(170, 170, 178),
+}
+
+local function new(className, props, parent)
+	local inst = Instance.new(className)
+	for key, value in pairs(props or {}) do
+		inst[key] = value
+	end
+	if parent then
+		inst.Parent = parent
+	end
+	return inst
+end
+
+local function corner(parent, radius)
+	return new("UICorner", { CornerRadius = UDim.new(0, radius or 10) }, parent)
+end
+
+local function stroke(parent, color, thickness)
+	return new("UIStroke", {
+		Color = color or C.border,
+		Thickness = thickness or 1,
+		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+	}, parent)
+end
+
+local function label(parent, text, size, pos, fontSize, color, bold, align)
+	return new("TextLabel", {
+		BackgroundTransparency = 1,
+		Size = size,
+		Position = pos,
+		Text = text,
+		TextSize = fontSize or 14,
+		TextColor3 = color or C.text,
+		Font = bold and Enum.Font.GothamBold or Enum.Font.Gotham,
+		TextXAlignment = align or Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+	}, parent)
+end
+
+local function card(parent, size, pos)
+	local frame = new("Frame", {
+		BackgroundColor3 = C.card,
+		BorderSizePixel = 0,
+		Size = size,
+		Position = pos,
+	}, parent)
+	corner(frame, 12)
+	stroke(frame)
+	return frame
+end
+
+local function button(parent, text, size, pos)
+	local btn = new("TextButton", {
+		BackgroundColor3 = C.cardAlt,
+		BorderSizePixel = 0,
+		Size = size,
+		Position = pos,
+		Text = text,
+		TextSize = 14,
+		TextColor3 = C.text,
+		Font = Enum.Font.GothamBold,
+		AutoButtonColor = true,
+	}, parent)
+	corner(btn, 10)
+	stroke(btn)
+	return btn
+end
+
+-- Toggle switch in the reference style: pill track, sliding knob,
+-- ON is a white track with a black knob, OFF is dark with a gray knob.
+local function toggle(parent, pos, initial, onChanged)
+	local track = new("TextButton", {
+		BackgroundColor3 = C.toggleOff,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 62, 0, 30),
+		Position = pos,
+		AnchorPoint = Vector2.new(1, 0.5),
+		Text = "",
+		AutoButtonColor = false,
+	}, parent)
+	corner(track, 15)
+	local knob = new("Frame", {
+		BackgroundColor3 = C.knobOff,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 24, 0, 24),
+		Position = UDim2.new(0, 3, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
+	}, track)
+	corner(knob, 12)
+	local stateText = label(track, "OFF", UDim2.new(0, 28, 1, 0),
+		UDim2.new(1, -31, 0, 0), 10, C.muted, true, Enum.TextXAlignment.Center)
+	local state = initial and true or false
+	local function render()
+		if state then
+			track.BackgroundColor3 = Color3.fromRGB(245, 245, 248)
+			knob.BackgroundColor3 = Color3.fromRGB(10, 10, 12)
+			knob.Position = UDim2.new(1, -27, 0.5, 0)
+			stateText.Text = "ON"
+			stateText.TextColor3 = Color3.fromRGB(10, 10, 12)
+			stateText.Position = UDim2.new(0, 3, 0, 0)
+		else
+			track.BackgroundColor3 = C.toggleOff
+			knob.BackgroundColor3 = C.knobOff
+			knob.Position = UDim2.new(0, 3, 0.5, 0)
+			stateText.Text = "OFF"
+			stateText.TextColor3 = C.muted
+			stateText.Position = UDim2.new(1, -31, 0, 0)
+		end
+	end
+	render()
+	connect(track.MouseButton1Click, function()
+		state = not state
+		render()
+		if onChanged then
+			onChanged(state)
+		end
+	end)
+	return {
+		get = function()
+			return state
+		end,
+		set = function(value)
+			state = value and true or false
+			render()
+		end,
+	}
+end
+
+local function timeText()
+	local ok, text = pcall(os.date, "%H:%M:%S")
+	if ok and type(text) == "string" then
+		return text
+	end
+	return "now"
+end
+
+local function compact(n)
+	n = tonumber(n) or 0
+	local abs = math.abs(n)
+	if abs >= 1000000 then
+		return string.format("%.2fM", n / 1000000)
+	elseif abs >= 1000 then
+		return string.format("%.2fK", n / 1000)
+	end
+	return tostring(math.floor(n))
+end
+
+-- Reader: same verified logic as stock-reader.lua. PlayerData.Get()
+-- returns the full data table, petBag holds individual pet instances,
+-- SecretStacks defines the five Secret heroes, and exact in-game icons
+-- come from the ReplicatedStorage.Images folder.
+local CURRENCY_FIELDS = {
+	{ "gems", "Gems" },
+	{ "paidGems", "Paid Gems" },
+	{ "ore", "Ore" },
+	{ "crestTokens", "Crest Tokens" },
+	{ "mythicTokens", "Mythic Tokens" },
+	{ "petEggs", "Pet Eggs" },
+	{ "beastEggs", "Beast Eggs" },
+	{ "reviveTokens", "Revive Tokens" },
+	{ "elemKeys", "Element Keys" },
+}
+
+local PET_NAMES = { pet_queen = "Cursed Queen", pet_bj_ten = "Ten-Tails" }
+local SECRET_PETS = { pet_queen = true, pet_bj_ten = true }
+
+local function prettify(id)
+	local name = tostring(id)
+	name = name:gsub("^pet_", "")
+	name = name:gsub("^bj_", "")
+	name = name:gsub("[_%-]", " ")
+	name = name:gsub("(%a)([%w']*)", function(first, rest)
+		return first:upper() .. rest:lower()
+	end)
+	return name
+end
+
+local function sumNumeric(value, depth)
+	if type(value) == "number" then
+		return value
+	end
+	if type(value) == "table" and depth > 0 then
+		local total = 0
+		for _, child in pairs(value) do
+			total = total + sumNumeric(child, depth - 1)
+		end
+		return total
+	end
+	return 0
+end
+
+local function serialize(value, depth)
+	local kind = type(value)
+	if kind == "number" or kind == "string" or kind == "boolean" then
+		return value
+	end
+	if kind == "table" and depth > 0 then
+		local copy = {}
+		for key, child in pairs(value) do
+			copy[tostring(key)] = serialize(child, depth - 1)
+		end
+		return copy
+	end
+	return tostring(value)
+end
+
+local cachedPlayerData = nil
+local cachedPets = nil
+local cachedIcons = nil
+
+local function getModules()
+	if not cachedPlayerData then
+		local ok, mod = pcall(function()
+			return require(ReplicatedStorage.Client.PlayerData)
+		end)
+		if ok then
+			cachedPlayerData = mod
+		end
+	end
+	if not cachedPets then
+		local ok, mod = pcall(function()
+			return require(ReplicatedStorage.Shared.Pets)
+		end)
+		if ok then
+			cachedPets = mod
+		end
+	end
+	if not cachedIcons then
+		cachedIcons = {}
+		pcall(function()
+			local images = ReplicatedStorage:FindFirstChild("Images")
+			if not images then
+				return
+			end
+			for _, child in ipairs(images:GetChildren()) do
+				if child:IsA("StringValue") and type(child.Value) == "string"
+					and child.Value:match("^rbxassetid://%d+$") then
+					cachedIcons[child.Name] = child.Value
+				end
+			end
+		end)
+	end
+	return cachedPlayerData, cachedPets, cachedIcons
+end
+
+local function getData()
+	local PlayerData = getModules()
+	if not PlayerData then
+		return nil
+	end
+	local ok, data = pcall(PlayerData.Get)
+	if ok and type(data) == "table" then
+		return data
+	end
+	return nil
+end
+
+local function readInventory()
+	local payload = {
+		account = LocalPlayer.Name,
+		userId = LocalPlayer.UserId,
+		currencies = {},
+		items = {},
+		ts = os.time() * 1000,
+	}
+	local PlayerData, Pets, iconByName = getModules()
+	if not PlayerData then
+		return payload
+	end
+	local deadline = os.clock() + 30
+	while os.clock() < deadline do
+		local okLoaded, loaded = pcall(PlayerData.IsLoaded)
+		if okLoaded and loaded then
+			break
+		end
+		task.wait(0.25)
+	end
+	local data = getData()
+	if not data then
+		return payload
+	end
+	local sections = { {}, {}, {}, {}, {} }
+	local secretCharIds = {}
+	pcall(function()
+		for _, field in ipairs(CURRENCY_FIELDS) do
+			local value = data[field[1]]
+			if type(value) == "number" then
+				payload.currencies[field[2]] = value
+			end
+		end
+	end)
+	pcall(function()
+		if not Pets or type(Pets.SecretStacks) ~= "table" then
+			return
+		end
+		for charId, entry in pairs(Pets.SecretStacks) do
+			secretCharIds[charId] = true
+			if type(entry) == "table" then
+				local count = 0
+				local raw = nil
+				if entry.field and type(data[entry.field]) == "number" then
+					count = data[entry.field]
+				else
+					local okStack, stack = pcall(Pets.SecretStack, data, charId)
+					if okStack then
+						if type(stack) == "number" then
+							count = stack
+						elseif type(stack) == "table" then
+							count = sumNumeric(stack, 2)
+							raw = serialize(stack, 2)
+						end
+					end
+				end
+				if count > 0 then
+					table.insert(sections[1], {
+						name = prettify(entry.name or charId),
+						count = count,
+						rarity = "Secret",
+						category = "Heroes",
+						icon = iconByName[charId],
+						raw = raw,
+					})
+				end
+			end
+		end
+	end)
+	pcall(function()
+		if type(data.petBag) ~= "table" then
+			return
+		end
+		local counts = {}
+		for _, instance in pairs(data.petBag) do
+			if type(instance) == "table" and type(instance.k) == "string" then
+				counts[instance.k] = (counts[instance.k] or 0) + 1
+			end
+		end
+		for petId, count in pairs(counts) do
+			if count > 0 then
+				local raw = { source = "petBag", instances = count }
+				if Pets then
+					local okCopies, copies = pcall(Pets.CopiesOf, data, petId)
+					if okCopies and type(copies) == "table" then
+						raw.copiesOf = #copies
+					end
+				end
+				table.insert(sections[2], {
+					name = PET_NAMES[petId] or prettify(petId),
+					count = count,
+					rarity = SECRET_PETS[petId] and "Secret" or nil,
+					category = "Pets",
+					icon = iconByName[petId],
+					raw = raw,
+				})
+			end
+		end
+	end)
+	pcall(function()
+		if type(data.owned) ~= "table" then
+			return
+		end
+		for heroId in pairs(data.owned) do
+			if not secretCharIds[heroId] then
+				local dupes = 0
+				if type(data.dupes) == "table" and type(data.dupes[heroId]) == "number" then
+					dupes = data.dupes[heroId]
+				end
+				table.insert(sections[3], {
+					name = prettify(heroId),
+					count = 1 + dupes,
+					category = "Heroes",
+					icon = iconByName[heroId],
+				})
+			end
+		end
+	end)
+	pcall(function()
+		if type(data.scrolls) ~= "table" then
+			return
+		end
+		local scrollNames = {
+			{ "s", "XP Scroll S" },
+			{ "m", "XP Scroll M" },
+			{ "l", "XP Scroll L" },
+		}
+		for _, scroll in ipairs(scrollNames) do
+			local count = data.scrolls[scroll[1]]
+			if type(count) == "number" and count > 0 then
+				table.insert(sections[4], {
+					name = scroll[2],
+					count = count,
+					category = "Scrolls",
+				})
+			end
+		end
+	end)
+	pcall(function()
+		if type(data.ingr) ~= "table" then
+			return
+		end
+		for ingredientId, count in pairs(data.ingr) do
+			if type(count) == "number" and count > 0 then
+				table.insert(sections[5], {
+					name = prettify(ingredientId),
+					count = count,
+					category = "Ingredients",
+					icon = iconByName["ing_" .. ingredientId],
+				})
+			end
+		end
+	end)
+	for _, section in ipairs(sections) do
+		table.sort(section, function(a, b)
+			return a.name < b.name
+		end)
+		for _, item in ipairs(section) do
+			table.insert(payload.items, item)
+		end
+	end
+	return payload
+end
+
+-- Window construction.
+local guiParent = nil
+pcall(function()
+	if gethui then
+		guiParent = gethui()
+	end
+end)
+if not guiParent then
+	guiParent = LocalPlayer:WaitForChild("PlayerGui")
+end
+local previous = guiParent:FindFirstChild("BarelyStockGui")
+if previous then
+	previous:Destroy()
+end
+
+local gui = new("ScreenGui", {
+	Name = "BarelyStockGui",
+	ResetOnSpawn = false,
+	DisplayOrder = 50,
+}, guiParent)
+
+local window = new("Frame", {
+	BackgroundColor3 = C.window,
+	BorderSizePixel = 0,
+	AnchorPoint = Vector2.new(0.5, 0.5),
+	Position = UDim2.new(0.5, 0, 0.5, 0),
+	Size = UDim2.new(0.88, 0, 0.82, 0),
+	ClipsDescendants = true,
+}, gui)
+corner(window, 14)
+stroke(window)
+new("UISizeConstraint", {
+	MaxSize = Vector2.new(920, 640),
+	MinSize = Vector2.new(320, 360),
+}, window)
+
+local sidebar = new("Frame", {
+	BackgroundColor3 = C.sidebar,
+	BorderSizePixel = 0,
+	Size = UDim2.new(0, 176, 1, 0),
+}, window)
+new("Frame", {
+	BackgroundColor3 = C.border,
+	BorderSizePixel = 0,
+	Size = UDim2.new(0, 1, 1, 0),
+	Position = UDim2.new(1, -1, 0, 0),
+}, sidebar)
+
+local logoBox = new("Frame", {
+	BackgroundColor3 = C.cardAlt,
+	BorderSizePixel = 0,
+	Size = UDim2.new(0, 38, 0, 38),
+	Position = UDim2.new(0, 16, 0, 16),
+}, sidebar)
+corner(logoBox, 10)
+stroke(logoBox)
+label(logoBox, "B", UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0),
+	20, C.accent, true, Enum.TextXAlignment.Center)
+label(sidebar, "Barely Stock", UDim2.new(1, -70, 0, 22),
+	UDim2.new(0, 64, 0, 16), 16, C.text, true)
+label(sidebar, "by Barely AI", UDim2.new(1, -70, 0, 16),
+	UDim2.new(0, 64, 0, 38), 11, C.muted, false)
+
+local content = new("Frame", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, -176, 1, 0),
+	Position = UDim2.new(0, 176, 0, 0),
+}, window)
+
+local pageTitle = label(content, "Home", UDim2.new(1, -90, 0, 34),
+	UDim2.new(0, 22, 0, 14), 24, C.text, true)
+
+local hideButton = button(content, "Hide", UDim2.new(0, 64, 0, 32),
+	UDim2.new(1, -84, 0, 14))
+
+local pages = {}
+local tabButtons = {}
+local activeTab = "Home"
+
+local function showTab(name)
+	activeTab = name
+	pageTitle.Text = name
+	for tabName, page in pairs(pages) do
+		page.Visible = tabName == name
+	end
+	for tabName, entry in pairs(tabButtons) do
+		local active = tabName == name
+		entry.button.BackgroundColor3 = active and C.cardAlt or C.sidebar
+		entry.bar.Visible = active
+		entry.text.TextColor3 = active and C.text or C.muted
+	end
+end
+
+local tabNames = { "Home", "Stock", "Monitor", "Settings" }
+for index, name in ipairs(tabNames) do
+	local btn = new("TextButton", {
+		BackgroundColor3 = C.sidebar,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, -20, 0, 42),
+		Position = UDim2.new(0, 10, 0, 78 + (index - 1) * 50),
+		Text = "",
+		AutoButtonColor = false,
+	}, sidebar)
+	corner(btn, 10)
+	local bar = new("Frame", {
+		BackgroundColor3 = C.text,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 3, 0, 22),
+		Position = UDim2.new(0, 0, 0.5, 0),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Visible = false,
+	}, btn)
+	corner(bar, 2)
+	local text = label(btn, name, UDim2.new(1, -24, 1, 0),
+		UDim2.new(0, 20, 0, 0), 15, C.muted, true)
+	tabButtons[name] = { button = btn, bar = bar, text = text }
+	connect(btn.MouseButton1Click, function()
+		showTab(name)
+	end)
+	local page = new("Frame", {
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, -36, 1, -76),
+		Position = UDim2.new(0, 18, 0, 62),
+		Visible = false,
+	}, content)
+	pages[name] = page
+end
+
+label(sidebar, LocalPlayer.Name, UDim2.new(1, -32, 0, 20),
+	UDim2.new(0, 16, 1, -52), 13, C.text, true)
+label(sidebar, "Anime Pixel Legends", UDim2.new(1, -32, 0, 16),
+	UDim2.new(0, 16, 1, -32), 11, C.muted, false)
+
+-- Dragging by the title area, touch friendly.
+local function makeDraggable(frame, handle, onTap)
+	local dragging = false
+	local dragStart = nil
+	local startPos = nil
+	local moved = 0
+	connect(handle.InputBegan, function(input)
+		if input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging = true
+			moved = 0
+			dragStart = input.Position
+			startPos = frame.Position
+		end
+	end)
+	connect(UserInputService.InputChanged, function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseMovement) then
+			local delta = input.Position - dragStart
+			moved = math.max(moved, math.abs(delta.X) + math.abs(delta.Y))
+			frame.Position = UDim2.new(
+				startPos.X.Scale, startPos.X.Offset + delta.X,
+				startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+	connect(UserInputService.InputEnded, function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.Touch
+			or input.UserInputType == Enum.UserInputType.MouseButton1) then
+			dragging = false
+			if onTap and moved < 8 then
+				onTap()
+			end
+		end
+	end)
+end
+
+local dragHandle = new("Frame", {
+	BackgroundTransparency = 1,
+	Size = UDim2.new(1, -100, 0, 58),
+	Position = UDim2.new(0, 0, 0, 0),
+	ZIndex = 5,
+}, content)
+makeDraggable(window, dragHandle)
+makeDraggable(window, sidebar)
+
+-- Floating reopen button, shown while the window is hidden.
+local reopen = new("TextButton", {
+	BackgroundColor3 = C.window,
+	BorderSizePixel = 0,
+	Size = UDim2.new(0, 56, 0, 56),
+	Position = UDim2.new(0, 24, 0.5, -28),
+	Text = "B",
+	TextSize = 24,
+	TextColor3 = C.accent,
+	Font = Enum.Font.GothamBold,
+	Visible = false,
+}, gui)
+corner(reopen, 14)
+stroke(reopen)
+makeDraggable(reopen, reopen, function()
+	window.Visible = true
+	reopen.Visible = false
+end)
+
+local watermark = label(gui, "Barely Stock | Anime Pixel Legends",
+	UDim2.new(0, 320, 0, 22), UDim2.new(0, 14, 1, -34), 13,
+	Color3.fromRGB(220, 220, 228), false)
+watermark.TextStrokeTransparency = 0.4
+
+connect(hideButton.MouseButton1Click, function()
+	window.Visible = false
+	reopen.Visible = true
+end)
+
+-- Home tab.
+local home = pages.Home
+local homeScroll = new("ScrollingFrame", {
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, 0, 1, 0),
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = C.toggleOff,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, home)
+new("UIListLayout", {
+	Padding = UDim.new(0, 16),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, homeScroll)
+local accountCard = card(homeScroll, UDim2.new(1, -8, 0, 148), UDim2.new(0, 0, 0, 0))
+accountCard.LayoutOrder = 1
+local avatar = new("ImageLabel", {
+	BackgroundColor3 = C.cardAlt,
+	BorderSizePixel = 0,
+	Size = UDim2.new(0, 52, 0, 52),
+	Position = UDim2.new(0, 18, 0, 16),
+	Image = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=100&h=100",
+}, accountCard)
+corner(avatar, 26)
+label(accountCard, LocalPlayer.Name, UDim2.new(1, -220, 0, 26),
+	UDim2.new(0, 84, 0, 18), 19, C.text, true)
+label(accountCard, "Anime Pixel Legends", UDim2.new(1, -220, 0, 18),
+	UDim2.new(0, 84, 0, 46), 13, C.muted, false)
+local sessionLabel = label(accountCard, "0m 00s", UDim2.new(0, 110, 0, 26),
+	UDim2.new(1, -128, 0, 18), 18, C.text, true, Enum.TextXAlignment.Right)
+label(accountCard, "SESSION", UDim2.new(0, 110, 0, 14),
+	UDim2.new(1, -128, 0, 46), 10, C.muted, false, Enum.TextXAlignment.Right)
+
+local function meter(parent, xScale, caption)
+	local value = label(parent, "0", UDim2.new(0.5, -36, 0, 30),
+		UDim2.new(xScale, 18, 0, 84), 22, C.text, true)
+	label(parent, caption, UDim2.new(0.5, -36, 0, 14),
+		UDim2.new(xScale, 18, 0, 114), 10, C.muted, false)
+	local track = new("Frame", {
+		BackgroundColor3 = C.toggleOff,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0.5, -36, 0, 3),
+		Position = UDim2.new(xScale, 18, 0, 134),
+	}, parent)
+	corner(track, 2)
+	local fill = new("Frame", {
+		BackgroundColor3 = C.green,
+		BorderSizePixel = 0,
+		Size = UDim2.new(0, 0, 1, 0),
+	}, track)
+	corner(fill, 2)
+	return value, fill
+end
+
+local fpsValue, fpsFill = meter(accountCard, 0, "FRAME RATE")
+local pingValue, pingFill = meter(accountCard, 0.5, "PING")
+
+local statsCard = card(homeScroll, UDim2.new(1, -8, 0, 320), UDim2.new(0, 0, 0, 0))
+statsCard.LayoutOrder = 2
+label(statsCard, "Game stats", UDim2.new(1, -36, 0, 26),
+	UDim2.new(0, 18, 0, 14), 17, C.text, true)
+local statDefs = {
+	{ "GEMS", "gems" },
+	{ "ORE", "ore" },
+	{ "CREST TOKENS", "crestTokens" },
+	{ "MYTHIC TOKENS", "mythicTokens" },
+	{ "PET EGGS", "petEggs" },
+	{ "BEAST EGGS", "beastEggs" },
+	{ "FIGHTERS", "__fighters" },
+	{ "BEST WAVE", "best" },
+}
+local statLabels = {}
+for index, def in ipairs(statDefs) do
+	local col = (index - 1) % 2
+	local row = math.floor((index - 1) / 2)
+	local x = UDim2.new(col * 0.5, 18, 0, 56 + row * 64)
+	label(statsCard, def[1], UDim2.new(0.5, -36, 0, 14), x, 10, C.muted, false)
+	statLabels[def[2]] = label(statsCard, "0", UDim2.new(0.5, -36, 0, 30),
+		UDim2.new(col * 0.5, 18, 0, 72 + row * 64), 21, C.text, true)
+end
+
+local function refreshHome()
+	local data = getData()
+	if not data then
+		return
+	end
+	for _, def in ipairs(statDefs) do
+		local value = nil
+		if def[2] == "__fighters" then
+			value = 0
+			if type(data.owned) == "table" then
+				for _ in pairs(data.owned) do
+					value = value + 1
+				end
+			end
+		else
+			value = data[def[2]]
+		end
+		statLabels[def[2]].Text = compact(value or 0)
+	end
+end
+
+-- Stock tab.
+local stock = pages.Stock
+local stockRefresh = button(stock, "Refresh", UDim2.new(0, 110, 0, 36),
+	UDim2.new(1, -110, 0, 0))
+local stockStatus = label(stock, "Secret and Limited first, then pets and heroes.",
+	UDim2.new(1, -126, 0, 36), UDim2.new(0, 4, 0, 0), 13, C.muted, false)
+local stockScroll = new("ScrollingFrame", {
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, 0, 1, -48),
+	Position = UDim2.new(0, 0, 0, 48),
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = C.toggleOff,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, stock)
+local stockLayout = new("UIListLayout", {
+	Padding = UDim.new(0, 8),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, stockScroll)
+
+local function stockSection(title, items, order)
+	if #items == 0 then
+		return order
+	end
+	local header = label(stockScroll, title, UDim2.new(1, -8, 0, 26),
+		UDim2.new(0, 4, 0, 0), 15, C.accent, true)
+	header.LayoutOrder = order
+	order = order + 1
+	for _, item in ipairs(items) do
+		local row = new("Frame", {
+			BackgroundColor3 = C.card,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, -8, 0, 48),
+			LayoutOrder = order,
+		}, stockScroll)
+		corner(row, 10)
+		stroke(row)
+		if item.icon then
+			local img = new("ImageLabel", {
+				BackgroundTransparency = 1,
+				Size = UDim2.new(0, 38, 0, 38),
+				Position = UDim2.new(0, 8, 0.5, 0),
+				AnchorPoint = Vector2.new(0, 0.5),
+				Image = item.icon,
+				ScaleType = Enum.ScaleType.Fit,
+			}, row)
+			corner(img, 8)
+		end
+		label(row, item.name, UDim2.new(1, -140, 1, 0),
+			UDim2.new(0, 56, 0, 0), 15, C.text, true)
+		label(row, "x" .. tostring(item.count), UDim2.new(0, 84, 1, 0),
+			UDim2.new(1, -96, 0, 0), 16, C.text, true,
+			Enum.TextXAlignment.Right)
+		order = order + 1
+	end
+	return order
+end
+
+local function refreshStock()
+	local ok, payload = pcall(readInventory)
+	if not ok or type(payload) ~= "table" then
+		stockStatus.Text = "Could not read inventory yet."
+		return
+	end
+	for _, child in ipairs(stockScroll:GetChildren()) do
+		if child ~= stockLayout then
+			child:Destroy()
+		end
+	end
+	local secret, pets, heroes = {}, {}, {}
+	for _, item in ipairs(payload.items) do
+		if item.rarity == "Secret" or item.limited then
+			table.insert(secret, item)
+		elseif item.category == "Pets" then
+			table.insert(pets, item)
+		elseif item.category == "Heroes" then
+			table.insert(heroes, item)
+		end
+	end
+	local order = 1
+	order = stockSection("Secret & Limited", secret, order)
+	order = stockSection("Pets", pets, order)
+	order = stockSection("Heroes", heroes, order)
+	if order == 1 then
+		local empty = label(stockScroll, "No stock items found yet.",
+			UDim2.new(1, -8, 0, 30), UDim2.new(0, 4, 0, 0), 14, C.muted, false)
+		empty.LayoutOrder = 1
+	end
+	stockStatus.Text = "Updated " .. timeText()
+end
+
+connect(stockRefresh.MouseButton1Click, function()
+	task.spawn(refreshStock)
+end)
+
+-- Monitor tab.
+local monitor = pages.Monitor
+local monitorCard = card(monitor, UDim2.new(1, 0, 0, 330), UDim2.new(0, 0, 0, 0))
+label(monitorCard, "Dashboard Sync", UDim2.new(1, -36, 0, 26),
+	UDim2.new(0, 18, 0, 14), 17, C.text, true)
+label(monitorCard, "Enable Monitoring", UDim2.new(1, -130, 0, 30),
+	UDim2.new(0, 18, 0, 56), 15, C.text, false)
+local monitorStatus = label(monitorCard, "Status: Off",
+	UDim2.new(1, -36, 0, 20), UDim2.new(0, 18, 0, 90), 13, C.muted, false)
+label(monitorCard, "Server URL", UDim2.new(1, -36, 0, 18),
+	UDim2.new(0, 18, 0, 122), 12, C.muted, false)
+local urlBox = new("TextBox", {
+	BackgroundColor3 = C.window,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, -36, 0, 42),
+	Position = UDim2.new(0, 18, 0, 144),
+	Text = CONFIG_URL,
+	PlaceholderText = "http://192.168.1.10:3000",
+	TextSize = 14,
+	TextColor3 = C.text,
+	PlaceholderColor3 = C.muted,
+	Font = Enum.Font.Gotham,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ClearTextOnFocus = false,
+}, monitorCard)
+corner(urlBox, 10)
+stroke(urlBox)
+label(monitorCard, "Token", UDim2.new(1, -36, 0, 18),
+	UDim2.new(0, 18, 0, 198), 12, C.muted, false)
+local tokenBox = new("TextBox", {
+	BackgroundColor3 = C.window,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, -36, 0, 42),
+	Position = UDim2.new(0, 18, 0, 220),
+	Text = CONFIG_TOKEN,
+	PlaceholderText = "Your STOCK_TOKEN",
+	TextSize = 14,
+	TextColor3 = C.text,
+	PlaceholderColor3 = C.muted,
+	Font = Enum.Font.Gotham,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	ClearTextOnFocus = false,
+}, monitorCard)
+corner(tokenBox, 10)
+stroke(tokenBox)
+label(monitorCard, "Interval: " .. INTERVAL_SECONDS .. " seconds, sends only on change",
+	UDim2.new(1, -170, 0, 36), UDim2.new(0, 18, 0, 278), 13, C.muted, false)
+local sendNowButton = button(monitorCard, "Send Now",
+	UDim2.new(0, 130, 0, 40), UDim2.new(1, -148, 0, 274))
+
+local req = (syn and syn.request)
+	or (http and http.request)
+	or http_request
+	or request
+
+local monitoring = false
+local lastSentJson = nil
+local firstSendDone = false
+
+local function setStatus(text, color)
+	monitorStatus.Text = "Status: " .. text
+	monitorStatus.TextColor3 = color or C.muted
+end
+
+local function sendOnce(force)
+	local url = urlBox.Text
+	local token = tokenBox.Text
+	if url == "" or url:find("__STOCK", 1, true) then
+		setStatus("Fill the server URL first, for example http://192.168.1.10:3000", C.red)
+		return false
+	end
+	if not req then
+		setStatus("No HTTP request function in this executor", C.red)
+		notify("Barely Stock", "No HTTP request function found in this executor.")
+		return false
+	end
+	local ok, payload = pcall(readInventory)
+	if not ok or type(payload) ~= "table" then
+		setStatus("Error reading inventory", C.red)
+		return false
+	end
+	local compare = {}
+	for key, value in pairs(payload) do
+		if key ~= "ts" then
+			compare[key] = value
+		end
+	end
+	local compareJson = HttpService:JSONEncode(compare)
+	if not force and compareJson == lastSentJson then
+		setStatus("Connected, no change at " .. timeText(), C.green)
+		return true
+	end
+	setStatus("Sending...", C.muted)
+	local okReq, response = pcall(req, {
+		Url = url .. "/api/stock",
+		Method = "POST",
+		Headers = {
+			["Content-Type"] = "application/json",
+			["x-stock-token"] = token,
+		},
+		Body = HttpService:JSONEncode(payload),
+	})
+	if not okReq then
+		setStatus("Error: " .. tostring(response), C.red)
+		notify("Barely Stock", "Send failed. Check the server URL and WiFi.")
+		return false
+	end
+	local status = response and (response.StatusCode or response.Status)
+	if status == 200 then
+		lastSentJson = compareJson
+		setStatus("Connected, last sent " .. timeText(), C.green)
+		if not firstSendDone then
+			firstSendDone = true
+			notify("Barely Stock", "Monitoring connected. Stock sent to your dashboard.")
+		end
+		return true
+	end
+	setStatus("Server replied " .. tostring(status), C.red)
+	notify("Barely Stock", "Server replied " .. tostring(status) .. ". Check the token.")
+	return false
+end
+
+local monitorToggle = toggle(monitorCard, UDim2.new(1, -18, 0, 71), false,
+	function(state)
+		monitoring = state
+		if state then
+			setStatus("Starting...", C.muted)
+			task.spawn(function()
+				while monitoring do
+					sendOnce(false)
+					local waited = 0
+					while monitoring and waited < INTERVAL_SECONDS do
+						task.wait(1)
+						waited = waited + 1
+					end
+				end
+				setStatus("Off", C.muted)
+			end)
+		else
+			setStatus("Off", C.muted)
+		end
+	end)
+
+connect(sendNowButton.MouseButton1Click, function()
+	task.spawn(function()
+		sendOnce(true)
+	end)
+end)
+
+-- Settings tab.
+local settings = pages.Settings
+local settingsCard = card(settings, UDim2.new(1, 0, 0, 250), UDim2.new(0, 0, 0, 0))
+label(settingsCard, "Menu", UDim2.new(1, -36, 0, 26),
+	UDim2.new(0, 18, 0, 14), 17, C.text, true)
+label(settingsCard, "Watermark", UDim2.new(1, -130, 0, 30),
+	UDim2.new(0, 18, 0, 56), 15, C.text, false)
+local watermarkToggle = toggle(settingsCard, UDim2.new(1, -18, 0, 71), true,
+	function(state)
+		watermark.Visible = state
+	end)
+local hideMenuButton = button(settingsCard, "Hide Menu",
+	UDim2.new(1, -36, 0, 44), UDim2.new(0, 18, 0, 104))
+local stopAllButton = button(settingsCard, "Stop All",
+	UDim2.new(1, -36, 0, 44), UDim2.new(0, 18, 0, 160))
+label(settingsCard, "Stop All ends monitoring and closes this GUI.",
+	UDim2.new(1, -36, 0, 20), UDim2.new(0, 18, 0, 214), 12, C.muted, false)
+
+connect(hideMenuButton.MouseButton1Click, function()
+	window.Visible = false
+	reopen.Visible = true
+end)
+
+local alive = true
+local function cleanup()
+	alive = false
+	monitoring = false
+	for _, conn in ipairs(connections) do
+		pcall(function()
+			conn:Disconnect()
+		end)
+	end
+	connections = {}
+	if gui then
+		gui:Destroy()
+	end
+	if genv.__BarelyStockCleanup == cleanup then
+		genv.__BarelyStockCleanup = nil
+	end
+end
+genv.__BarelyStockCleanup = cleanup
+
+connect(stopAllButton.MouseButton1Click, function()
+	notify("Barely Stock", "Stopped. Execute again to reopen.")
+	cleanup()
+end)
+
+-- Live meters: session timer, FPS, ping.
+local sessionStart = os.clock()
+local frameCount = 0
+local fpsTimer = 0
+connect(RunService.RenderStepped, function(delta)
+	frameCount = frameCount + 1
+	fpsTimer = fpsTimer + delta
+	if fpsTimer >= 1 then
+		local fps = math.floor(frameCount / fpsTimer + 0.5)
+		fpsValue.Text = tostring(fps) .. " fps"
+		fpsFill.Size = UDim2.new(math.clamp(fps / 60, 0, 1), 0, 1, 0)
+		frameCount = 0
+		fpsTimer = 0
+		local ping = nil
+		pcall(function()
+			ping = Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
+		end)
+		if ping then
+			ping = math.floor(ping + 0.5)
+			pingValue.Text = tostring(ping) .. " ms"
+			pingFill.Size = UDim2.new(math.clamp(1 - ping / 300, 0, 1), 0, 1, 0)
+			pingFill.BackgroundColor3 = ping < 100 and C.green or C.accent
+		end
+		local elapsed = math.floor(os.clock() - sessionStart)
+		sessionLabel.Text = string.format("%dm %02ds",
+			math.floor(elapsed / 60), elapsed % 60)
+	end
+end)
+
+-- Periodic data refresh while the GUI is alive.
+task.spawn(function()
+	while alive do
+		refreshHome()
+		if activeTab == "Stock" and window.Visible then
+			refreshStock()
+		end
+		task.wait(5)
+	end
+end)
+
+showTab("Home")
+task.spawn(refreshHome)
+notify("Barely Stock", "GUI loaded. Open the Monitor tab to start syncing.")
+print("[BarelyStock] GUI loaded for " .. LocalPlayer.Name)
