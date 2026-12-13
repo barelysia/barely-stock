@@ -8,26 +8,28 @@ C.VERSION = "2.0.0"
 C.TITLE = "Barely Stock"
 C.SUBTITLE = "v2 Modular"
 
--- Dark glassmorphic design tokens (inspired by clean loader aesthetics)
+-- Monochrome matte design tokens (clean hub aesthetic, Barely Stock branding)
 C.Theme = {
-    bgPrimary     = Color3.fromRGB(10, 13, 22),
-    bgSidebar     = Color3.fromRGB(13, 17, 29),
-    bgCard        = Color3.fromRGB(16, 21, 36),
-    bgHeader      = Color3.fromRGB(19, 25, 42),
-    bgInput       = Color3.fromRGB(8, 11, 19),
-    bgDropdown    = Color3.fromRGB(12, 16, 28),
-    bgHover       = Color3.fromRGB(27, 35, 58),
-    border        = Color3.fromRGB(40, 50, 78),
-    borderAccent  = Color3.fromRGB(116, 92, 255),
-    accent        = Color3.fromRGB(116, 92, 255),
-    accentSoft    = Color3.fromRGB(54, 42, 112),
+    bgPrimary     = Color3.fromRGB(15, 15, 18),
+    bgSidebar     = Color3.fromRGB(19, 19, 22),
+    bgCard        = Color3.fromRGB(23, 23, 27),
+    bgHeader      = Color3.fromRGB(19, 19, 22),
+    bgInput       = Color3.fromRGB(17, 17, 20),
+    bgDropdown    = Color3.fromRGB(20, 20, 24),
+    bgHover       = Color3.fromRGB(34, 34, 40),
+    border        = Color3.fromRGB(46, 46, 54),
+    borderAccent  = Color3.fromRGB(92, 92, 104),
+    accent        = Color3.fromRGB(244, 244, 245),
+    accentSoft    = Color3.fromRGB(34, 34, 40),
     good          = Color3.fromRGB(52, 211, 153),
     warn          = Color3.fromRGB(251, 191, 36),
     bad           = Color3.fromRGB(248, 113, 113),
-    text          = Color3.fromRGB(241, 245, 249),
-    textMuted     = Color3.fromRGB(148, 163, 184),
-    textDim       = Color3.fromRGB(100, 116, 139),
-    pillOff       = Color3.fromRGB(39, 49, 74),
+    text          = Color3.fromRGB(244, 244, 245),
+    textDark      = Color3.fromRGB(18, 18, 21),
+    textMuted     = Color3.fromRGB(161, 161, 170),
+    textDim       = Color3.fromRGB(113, 113, 122),
+    pillOff       = Color3.fromRGB(39, 39, 44),
+    knobOff       = Color3.fromRGB(212, 212, 216),
 }
 
 C.BANNERS = {

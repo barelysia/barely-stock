@@ -1,5 +1,6 @@
 -- Barely Stock v2 :: modules/ui.lua
--- Modular dark glassmorphic UI with sidebar, cards, toggle pills, and true dropdown lists.
+-- Monochrome matte 2-column hub UI (Barely Stock branding).
+-- Includes: sidebar, collapsible cards, ON/OFF text pills, full-width dropdowns, watermark.
 
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
@@ -13,12 +14,14 @@ function U.findGui(name)
         local g = hui:FindFirstChild(name)
         if g then return g end
     end
-    local cg = game:GetService("CoreGui")
-    local existing = cg:FindFirstChild(name)
-    if existing then return existing end
+    local okC, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okC and cg then
+        local existing = cg:FindFirstChild(name)
+        if existing then return existing end
+    end
     local lp = Players.LocalPlayer
     if lp then
-        local pg = lp:FindFirstChild("PlayerGui")
+        local pg = lp:FindFirstChildOfClass("PlayerGui")
         if pg then return pg:FindFirstChild(name) end
     end
     return nil
@@ -41,7 +44,7 @@ local function stroke(parent, col, thick, trans)
     return make("UIStroke", {
         Color = col,
         Thickness = thick or 1,
-        Transparency = trans or 0.45,
+        Transparency = trans or 0.25,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, parent)
 end
@@ -106,7 +109,7 @@ function U.createApp(cfg)
         error("Could not create ScreenGui in gethui, CoreGui, or PlayerGui")
     end
 
-    -- Active dropdown popup layer (click outside closes)
+    -- Dropdown overlay (click outside closes)
     local popupOverlay = make("TextButton", {
         Name = "DropdownOverlay",
         Size = UDim2.new(1, 0, 1, 0),
@@ -126,24 +129,46 @@ function U.createApp(cfg)
     end
     popupOverlay.MouseButton1Click:Connect(closeMenu)
 
+    -- Bottom-left floating watermark bar
+    local watermark = make("Frame", {
+        Name = "Watermark",
+        Size = UDim2.new(0, 260, 0, 28),
+        Position = UDim2.new(0, 14, 1, -40),
+        BackgroundColor3 = T.bgSidebar,
+        BackgroundTransparency = 0.15,
+        ZIndex = 18,
+    }, sg)
+    corner(watermark, 6)
+    stroke(watermark, T.border, 1, 0.25)
+    make("TextLabel", {
+        Size = UDim2.new(1, -16, 1, 0),
+        Position = UDim2.new(0, 8, 0, 0),
+        BackgroundTransparency = 1,
+        Text = "Barely Stock  |  Anime Pixel Legends",
+        TextColor3 = T.textMuted,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        ZIndex = 19,
+    }, watermark)
+
     -- Floating reopen button
     local reopen = make("TextButton", {
         Name = "ReopenBtn",
-        Size = UDim2.new(0, 48, 0, 48),
-        Position = UDim2.new(0, 16, 0.5, -24),
-        BackgroundColor3 = T.accent,
-        Text = "BS",
+        Size = UDim2.new(0, 44, 0, 44),
+        Position = UDim2.new(0, 14, 0.5, -22),
+        BackgroundColor3 = T.bgCard,
+        Text = "B",
         TextColor3 = T.text,
         Font = Enum.Font.GothamBold,
-        TextSize = 15,
+        TextSize = 18,
         Visible = false,
         ZIndex = 20,
     }, sg)
-    corner(reopen, 24)
-    stroke(reopen, T.text, 1, 0.65)
+    corner(reopen, 10)
+    stroke(reopen, T.borderAccent, 1, 0.15)
     makeDraggable(reopen, reopen)
 
-    -- Main window
+    -- Main window (matte monochrome floating modal)
     local win = make("Frame", {
         Name = "MainWindow",
         Size = UDim2.new(0, 740, 0, 460),
@@ -152,55 +177,149 @@ function U.createApp(cfg)
         Active = true,
         ZIndex = 10,
     }, sg)
-    corner(win, 12)
-    stroke(win, T.border, 1, 0.25)
+    corner(win, 14)
+    stroke(win, T.border, 1, 0.15)
 
-    -- Header bar
-    local header = make("Frame", {
-        Size = UDim2.new(1, 0, 0, 46),
-        BackgroundColor3 = T.bgHeader,
+    -- Left Sidebar
+    local sidebar = make("Frame", {
+        Size = UDim2.new(0, 162, 1, 0),
+        BackgroundColor3 = T.bgSidebar,
+        BorderSizePixel = 0,
         ZIndex = 11,
     }, win)
-    corner(header, 12)
-    make("Frame", { Size = UDim2.new(1, 0, 0, 12), Position = UDim2.new(0, 0, 1, -12), BackgroundColor3 = T.bgHeader, BorderSizePixel = 0, ZIndex = 11 }, header)
-    make("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BackgroundColor3 = T.border, BorderSizePixel = 0, ZIndex = 12 }, header)
-    makeDraggable(header, win)
+    corner(sidebar, 14)
+    make("Frame", { Size = UDim2.new(0, 14, 1, 0), Position = UDim2.new(1, -14, 0, 0), BackgroundColor3 = T.bgSidebar, BorderSizePixel = 0, ZIndex = 11 }, sidebar)
+    make("Frame", { Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(1, -1, 0, 0), BackgroundColor3 = T.border, BorderSizePixel = 0, ZIndex = 12 }, sidebar)
 
-    make("TextLabel", {
-        Size = UDim2.new(0, 220, 1, 0),
-        Position = UDim2.new(0, 16, 0, 0),
-        BackgroundTransparency = 1,
-        Text = cfg.TITLE .. "  " .. cfg.SUBTITLE,
-        TextColor3 = T.text,
-        Font = Enum.Font.GothamBold,
-        TextSize = 14,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        ZIndex = 12,
-    }, header)
-
-    local minBtn = make("TextButton", {
-        Size = UDim2.new(0, 30, 0, 26),
-        Position = UDim2.new(1, -74, 0.5, -13),
-        BackgroundColor3 = T.bgCard,
-        Text = "-",
-        TextColor3 = T.text,
+    -- Brand header inside sidebar
+    local brandBox = make("Frame", { Size = UDim2.new(1, -20, 0, 44), Position = UDim2.new(0, 12, 0, 12), BackgroundTransparency = 1, ZIndex = 12 }, sidebar)
+    local badge = make("TextLabel", {
+        Size = UDim2.new(0, 32, 0, 32),
+        Position = UDim2.new(0, 0, 0.5, -16),
+        BackgroundColor3 = T.text,
+        Text = "B",
+        TextColor3 = T.textDark,
         Font = Enum.Font.GothamBold,
         TextSize = 16,
+        ZIndex = 13,
+    }, brandBox)
+    corner(badge, 8)
+    make("TextLabel", {
+        Size = UDim2.new(1, -40, 0, 18),
+        Position = UDim2.new(0, 40, 0, 5),
+        BackgroundTransparency = 1,
+        Text = cfg.TITLE,
+        TextColor3 = T.text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 13,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 13,
+    }, brandBox)
+    make("TextLabel", {
+        Size = UDim2.new(1, -40, 0, 14),
+        Position = UDim2.new(0, 40, 0, 22),
+        BackgroundTransparency = 1,
+        Text = "by barelysia",
+        TextColor3 = T.textDim,
+        Font = Enum.Font.Gotham,
+        TextSize = 10,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 13,
+    }, brandBox)
+    makeDraggable(brandBox, win)
+
+    local navList = make("Frame", {
+        Size = UDim2.new(1, -18, 1, -118),
+        Position = UDim2.new(0, 9, 0, 66),
+        BackgroundTransparency = 1,
         ZIndex = 12,
-    }, header)
+    }, sidebar)
+    make("UIListLayout", { Padding = UDim.new(0, 4) }, navList)
+
+    -- Account chip in sidebar footer
+    local lp = Players.LocalPlayer
+    local acctChip = make("Frame", {
+        Size = UDim2.new(1, -18, 0, 38),
+        Position = UDim2.new(0, 9, 1, -48),
+        BackgroundColor3 = T.bgInput,
+        ZIndex = 12,
+    }, sidebar)
+    corner(acctChip, 8)
+    stroke(acctChip, T.border, 1, 0.35)
+    local avatarDot = make("TextLabel", {
+        Size = UDim2.new(0, 24, 0, 24),
+        Position = UDim2.new(0, 7, 0.5, -12),
+        BackgroundColor3 = T.hover or T.bgHover,
+        Text = string.sub(lp and lp.Name or "B", 1, 1),
+        TextColor3 = T.text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        ZIndex = 13,
+    }, acctChip)
+    corner(avatarDot, 12)
+    make("TextLabel", {
+        Size = UDim2.new(1, -40, 1, 0),
+        Position = UDim2.new(0, 37, 0, 0),
+        BackgroundTransparency = 1,
+        Text = lp and lp.Name or "Account",
+        TextColor3 = T.textMuted,
+        Font = Enum.Font.GothamMedium,
+        TextSize = 11,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
+        ZIndex = 13,
+    }, acctChip)
+
+    -- Right content pane
+    local rightPane = make("Frame", {
+        Size = UDim2.new(1, -162, 1, 0),
+        Position = UDim2.new(0, 162, 0, 0),
+        BackgroundTransparency = 1,
+        ZIndex = 11,
+    }, win)
+
+    -- Top bar inside right pane
+    local topBar = make("Frame", { Size = UDim2.new(1, 0, 0, 48), BackgroundTransparency = 1, ZIndex = 12 }, rightPane)
+    make("Frame", { Size = UDim2.new(1, 0, 0, 1), Position = UDim2.new(0, 0, 1, -1), BackgroundColor3 = T.border, BorderSizePixel = 0, ZIndex = 12 }, topBar)
+    makeDraggable(topBar, win)
+
+    local pageTitle = make("TextLabel", {
+        Size = UDim2.new(1, -96, 1, 0),
+        Position = UDim2.new(0, 18, 0, 0),
+        BackgroundTransparency = 1,
+        Text = "Home",
+        TextColor3 = T.text,
+        Font = Enum.Font.GothamBold,
+        TextSize = 15,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        ZIndex = 13,
+    }, topBar)
+
+    local minBtn = make("TextButton", {
+        Size = UDim2.new(0, 28, 0, 26),
+        Position = UDim2.new(1, -68, 0.5, -13),
+        BackgroundColor3 = T.bgCard,
+        Text = "-",
+        TextColor3 = T.textMuted,
+        Font = Enum.Font.GothamBold,
+        TextSize = 15,
+        ZIndex = 13,
+    }, topBar)
     corner(minBtn, 6)
+    stroke(minBtn, T.border, 1, 0.4)
 
     local closeBtn = make("TextButton", {
-        Size = UDim2.new(0, 30, 0, 26),
-        Position = UDim2.new(1, -38, 0.5, -13),
-        BackgroundColor3 = Color3.fromRGB(64, 24, 34),
+        Size = UDim2.new(0, 28, 0, 26),
+        Position = UDim2.new(1, -36, 0.5, -13),
+        BackgroundColor3 = T.bgCard,
         Text = "X",
-        TextColor3 = T.bad,
+        TextColor3 = T.textMuted,
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
-        ZIndex = 12,
-    }, header)
+        TextSize = 11,
+        ZIndex = 13,
+    }, topBar)
     corner(closeBtn, 6)
+    stroke(closeBtn, T.border, 1, 0.4)
 
     minBtn.MouseButton1Click:Connect(function()
         closeMenu()
@@ -218,190 +337,238 @@ function U.createApp(cfg)
         sg:Destroy()
     end)
 
-    -- Sidebar
-    local sidebar = make("Frame", {
-        Size = UDim2.new(0, 148, 1, -46),
-        Position = UDim2.new(0, 0, 0, 46),
-        BackgroundColor3 = T.bgSidebar,
-        BorderSizePixel = 0,
-        ZIndex = 11,
-    }, win)
-    make("Frame", { Size = UDim2.new(0, 1, 1, 0), Position = UDim2.new(1, -1, 0, 0), BackgroundColor3 = T.border, BorderSizePixel = 0, ZIndex = 12 }, sidebar)
-
-    local navList = make("Frame", {
-        Size = UDim2.new(1, -16, 1, -60),
-        Position = UDim2.new(0, 8, 0, 10),
-        BackgroundTransparency = 1,
-        ZIndex = 12,
-    }, sidebar)
-    make("UIListLayout", { Padding = UDim.new(0, 6) }, navList)
-
-    local lp = Players.LocalPlayer
-    local acctChip = make("TextLabel", {
-        Size = UDim2.new(1, -16, 0, 38),
-        Position = UDim2.new(0, 8, 1, -46),
-        BackgroundColor3 = T.bgInput,
-        Text = lp and lp.Name or "Account",
-        TextColor3 = T.textMuted,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 11,
-        TextTruncate = Enum.TextTruncate.AtEnd,
-        ZIndex = 12,
-    }, sidebar)
-    corner(acctChip, 8)
-    stroke(acctChip, T.border, 1, 0.5)
-
-    -- Content container
-    local content = make("Frame", {
-        Size = UDim2.new(1, -148, 1, -46),
-        Position = UDim2.new(0, 148, 0, 46),
+    local bodyArea = make("Frame", {
+        Size = UDim2.new(1, 0, 1, -48),
+        Position = UDim2.new(0, 0, 0, 48),
         BackgroundTransparency = 1,
         ZIndex = 11,
-    }, win)
+    }, rightPane)
 
     local tabs = {}
     local tabBtns = {}
+    local tabStrokes = {}
+    local cardCounts = {}
 
     local app = {
         gui = sg,
         win = win,
+        watermark = watermark,
         tabs = tabs,
         toggleUpdaters = {},
         statusLabels = {},
     }
 
+    function app.selectTab(name)
+        closeMenu()
+        pageTitle.Text = name
+        for tName, frame in pairs(tabs) do
+            local active = (tName == name)
+            frame.Visible = active
+            tabBtns[tName].BackgroundColor3 = active and T.accentSoft or T.bgSidebar
+            tabBtns[tName].TextColor3 = active and T.text or T.textMuted
+            tabStrokes[tName].Transparency = active and 0.25 or 1
+        end
+    end
+
     function app.addTab(name)
         local scroll = make("ScrollingFrame", {
-            Size = UDim2.new(1, -16, 1, -16),
-            Position = UDim2.new(0, 8, 0, 8),
+            Size = UDim2.new(1, -20, 1, -16),
+            Position = UDim2.new(0, 10, 0, 8),
             BackgroundTransparency = 1,
             BorderSizePixel = 0,
-            ScrollBarThickness = 4,
-            ScrollBarImageColor3 = T.border,
+            ScrollBarThickness = 3,
+            ScrollBarImageColor3 = T.borderAccent,
             CanvasSize = UDim2.new(0, 0, 0, 0),
             AutomaticCanvasSize = Enum.AutomaticSize.Y,
             Visible = false,
             ZIndex = 12,
-        }, content)
-        make("UIListLayout", { Padding = UDim.new(0, 10) }, scroll)
+        }, bodyArea)
+
+        -- 2-column grid layout container (left & right vertical columns)
+        local cols = make("Frame", {
+            Size = UDim2.new(1, -6, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            ZIndex = 12,
+        }, scroll)
+        local leftCol = make("Frame", {
+            Name = "LeftCol",
+            Size = UDim2.new(0.5, -5, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            ZIndex = 12,
+        }, cols)
+        make("UIListLayout", { Padding = UDim.new(0, 10) }, leftCol)
+
+        local rightCol = make("Frame", {
+            Name = "RightCol",
+            Size = UDim2.new(0.5, -5, 0, 0),
+            Position = UDim2.new(0.5, 5, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            ZIndex = 12,
+        }, cols)
+        make("UIListLayout", { Padding = UDim.new(0, 10) }, rightCol)
 
         local btn = make("TextButton", {
-            Size = UDim2.new(1, 0, 0, 34),
+            Size = UDim2.new(1, 0, 0, 32),
             BackgroundColor3 = T.bgSidebar,
-            Text = "  " .. name,
+            Text = "   " .. name,
             TextColor3 = T.textMuted,
             Font = Enum.Font.GothamMedium,
-            TextSize = 13,
+            TextSize = 12,
             TextXAlignment = Enum.TextXAlignment.Left,
             ZIndex = 12,
         }, navList)
-        corner(btn, 8)
+        corner(btn, 7)
+        local bs = stroke(btn, T.borderAccent, 1, 1)
 
         btn.MouseButton1Click:Connect(function()
-            closeMenu()
-            for tName, frame in pairs(tabs) do
-                frame.Visible = (tName == name)
-                tabBtns[tName].BackgroundColor3 = (tName == name) and T.accentSoft or T.bgSidebar
-                tabBtns[tName].TextColor3 = (tName == name) and T.text or T.textMuted
-            end
+            app.selectTab(name)
         end)
 
         tabs[name] = scroll
         tabBtns[name] = btn
+        tabStrokes[name] = bs
+        cardCounts[scroll] = 0
         return scroll
     end
 
-    function app.selectTab(name)
-        closeMenu()
-        for tName, frame in pairs(tabs) do
-            frame.Visible = (tName == name)
-            tabBtns[tName].BackgroundColor3 = (tName == name) and T.accentSoft or T.bgSidebar
-            tabBtns[tName].TextColor3 = (tName == name) and T.text or T.textMuted
-        end
-    end
+    function app.addCard(tabScroll, title, statusKey)
+        local idx = cardCounts[tabScroll] or 0
+        cardCounts[tabScroll] = idx + 1
+        local cols = tabScroll:FindFirstChildOfClass("Frame")
+        local targetCol = cols and ((idx % 2 == 0) and cols:FindFirstChild("LeftCol") or cols:FindFirstChild("RightCol")) or tabScroll
 
-    function app.addCard(parent, title, statusKey)
         local card = make("Frame", {
-            Size = UDim2.new(1, -6, 0, 0),
+            Size = UDim2.new(1, 0, 0, 0),
             AutomaticSize = Enum.AutomaticSize.Y,
             BackgroundColor3 = T.bgCard,
             ZIndex = 12,
-        }, parent)
+        }, targetCol)
         corner(card, 10)
-        stroke(card, T.border, 1, 0.4)
+        stroke(card, T.border, 1, 0.25)
         make("UIPadding", {
             PaddingTop = UDim.new(0, 10),
             PaddingBottom = UDim.new(0, 10),
             PaddingLeft = UDim.new(0, 12),
             PaddingRight = UDim.new(0, 12),
         }, card)
-        make("UIListLayout", { Padding = UDim.new(0, 6) }, card)
+        make("UIListLayout", { Padding = UDim.new(0, 7) }, card)
 
-        local top = make("Frame", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, ZIndex = 13 }, card)
+        local head = make("Frame", { Size = UDim2.new(1, 0, 0, 20), BackgroundTransparency = 1, ZIndex = 13 }, card)
         make("TextLabel", {
-            Size = UDim2.new(0.55, 0, 1, 0),
+            Size = UDim2.new(1, -24, 1, 0),
             BackgroundTransparency = 1,
             Text = title,
             TextColor3 = T.text,
             Font = Enum.Font.GothamBold,
-            TextSize = 13,
+            TextSize = 12,
             TextXAlignment = Enum.TextXAlignment.Left,
             ZIndex = 13,
-        }, top)
+        }, head)
+        local chev = make("TextButton", {
+            Size = UDim2.new(0, 20, 0, 20),
+            Position = UDim2.new(1, -20, 0, 0),
+            BackgroundTransparency = 1,
+            Text = "v",
+            TextColor3 = T.textMuted,
+            Font = Enum.Font.GothamBold,
+            TextSize = 11,
+            ZIndex = 13,
+        }, head)
+        make("Frame", { Size = UDim2.new(1, 0, 0, 1), BackgroundColor3 = T.border, BorderSizePixel = 0, ZIndex = 13 }, card)
+
+        local body = make("Frame", {
+            Size = UDim2.new(1, 0, 0, 0),
+            AutomaticSize = Enum.AutomaticSize.Y,
+            BackgroundTransparency = 1,
+            ZIndex = 13,
+        }, card)
+        make("UIListLayout", { Padding = UDim.new(0, 7) }, body)
 
         if statusKey then
             local sl = make("TextLabel", {
-                Size = UDim2.new(0.45, 0, 1, 0),
-                Position = UDim2.new(0.55, 0, 0, 0),
+                Size = UDim2.new(1, 0, 0, 14),
                 BackgroundTransparency = 1,
-                Text = cfg.State.status[statusKey] or "Idle",
-                TextColor3 = T.textMuted,
+                Text = "Status: " .. tostring(cfg.State.status[statusKey] or "Idle"),
+                TextColor3 = T.textDim,
                 Font = Enum.Font.Gotham,
-                TextSize = 11,
-                TextXAlignment = Enum.TextXAlignment.Right,
+                TextSize = 10,
+                TextXAlignment = Enum.TextXAlignment.Left,
                 TextTruncate = Enum.TextTruncate.AtEnd,
                 ZIndex = 13,
-            }, top)
+            }, body)
             app.statusLabels[statusKey] = sl
         end
-        return card
+
+        local collapsed = false
+        chev.MouseButton1Click:Connect(function()
+            collapsed = not collapsed
+            body.Visible = not collapsed
+            chev.Text = collapsed and ">" or "v"
+        end)
+
+        return body
     end
 
+    -- Signature monochrome ON/OFF text pill switch
     function app.addToggle(card, label, stateKey, onChanged)
-        local row = make("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, ZIndex = 13 }, card)
+        local row = make("Frame", { Size = UDim2.new(1, 0, 0, 26), BackgroundTransparency = 1, ZIndex = 13 }, card)
         make("TextLabel", {
-            Size = UDim2.new(1, -56, 1, 0),
+            Size = UDim2.new(1, -60, 1, 0),
             BackgroundTransparency = 1,
             Text = label,
             TextColor3 = T.text,
             Font = Enum.Font.Gotham,
-            TextSize = 12,
+            TextSize = 11,
             TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
             ZIndex = 13,
         }, row)
 
+        local on0 = cfg.State.toggles[stateKey]
         local pill = make("TextButton", {
-            Size = UDim2.new(0, 44, 0, 22),
-            Position = UDim2.new(1, -44, 0.5, -11),
-            BackgroundColor3 = cfg.State.toggles[stateKey] and T.accent or T.pillOff,
+            Size = UDim2.new(0, 52, 0, 22),
+            Position = UDim2.new(1, -52, 0.5, -11),
+            BackgroundColor3 = on0 and T.text or T.pillOff,
             Text = "",
             ZIndex = 13,
         }, row)
         corner(pill, 11)
+        local ps = stroke(pill, T.border, 1, 0.4)
+
+        local stateTxt = make("TextLabel", {
+            Size = UDim2.new(0, 26, 1, 0),
+            Position = on0 and UDim2.new(0, 5, 0, 0) or UDim2.new(1, -29, 0, 0),
+            BackgroundTransparency = 1,
+            Text = on0 and "ON" or "OFF",
+            TextColor3 = on0 and T.textDark or T.textDim,
+            Font = Enum.Font.GothamBold,
+            TextSize = 9,
+            ZIndex = 14,
+        }, pill)
 
         local knob = make("Frame", {
             Size = UDim2.new(0, 16, 0, 16),
-            Position = cfg.State.toggles[stateKey] and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8),
-            BackgroundColor3 = T.text,
+            Position = on0 and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8),
+            BackgroundColor3 = on0 and T.textDark or T.knobOff,
             ZIndex = 14,
         }, pill)
         corner(knob, 8)
 
         local function paint(val)
+            stateTxt.Text = val and "ON" or "OFF"
+            stateTxt.TextColor3 = val and T.textDark or T.textDim
+            stateTxt.Position = val and UDim2.new(0, 5, 0, 0) or UDim2.new(1, -29, 0, 0)
             pcall(function()
-                TweenService:Create(pill, TweenInfo.new(0.14), { BackgroundColor3 = val and T.accent or T.pillOff }):Play()
-                TweenService:Create(knob, TweenInfo.new(0.14), { Position = val and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8) }):Play()
+                TweenService:Create(pill, TweenInfo.new(0.12), { BackgroundColor3 = val and T.text or T.pillOff }):Play()
+                TweenService:Create(knob, TweenInfo.new(0.12), {
+                    Position = val and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8),
+                    BackgroundColor3 = val and T.textDark or T.knobOff,
+                }):Play()
             end)
+            ps.Transparency = val and 1 or 0.4
         end
 
         pill.MouseButton1Click:Connect(function()
@@ -423,7 +590,7 @@ function U.createApp(cfg)
     function app.refreshStatus()
         for k, lbl in pairs(app.statusLabels) do
             pcall(function()
-                lbl.Text = tostring(cfg.State.status[k] or "Idle")
+                lbl.Text = "Status: " .. tostring(cfg.State.status[k] or "Idle")
             end)
         end
     end
@@ -431,15 +598,15 @@ function U.createApp(cfg)
     function app.addButton(card, label, onClick, isDanger)
         local btn = make("TextButton", {
             Size = UDim2.new(1, 0, 0, 30),
-            BackgroundColor3 = isDanger and Color3.fromRGB(76, 26, 36) or T.accentSoft,
+            BackgroundColor3 = T.bgInput,
             Text = label,
             TextColor3 = isDanger and T.bad or T.text,
             Font = Enum.Font.GothamMedium,
-            TextSize = 12,
+            TextSize = 11,
             ZIndex = 13,
         }, card)
         corner(btn, 7)
-        stroke(btn, isDanger and T.bad or T.accent, 1, 0.55)
+        stroke(btn, isDanger and T.bad or T.border, 1, isDanger and 0.45 or 0.25)
         btn.MouseButton1Click:Connect(function()
             if onClick then task.spawn(function() pcall(onClick) end) end
         end)
@@ -454,40 +621,55 @@ function U.createApp(cfg)
             Text = text,
             TextColor3 = T.textDim,
             Font = Enum.Font.Gotham,
-            TextSize = 11,
+            TextSize = 10,
             TextWrapped = true,
             TextXAlignment = Enum.TextXAlignment.Left,
             ZIndex = 13,
         }, card)
     end
 
-    -- True dropdown list (click opens overlay menu, click outside closes)
+    -- Full-width dark dropdown list (click opens overlay, click outside closes)
     function app.addDropdown(card, label, optKey, options, onSelect)
-        local row = make("Frame", { Size = UDim2.new(1, 0, 0, 28), BackgroundTransparency = 1, ZIndex = 13 }, card)
+        local wrap = make("Frame", {
+            Size = UDim2.new(1, 0, 0, 44),
+            BackgroundTransparency = 1,
+            ZIndex = 13,
+        }, card)
         make("TextLabel", {
-            Size = UDim2.new(0.46, 0, 1, 0),
+            Size = UDim2.new(1, 0, 0, 14),
             BackgroundTransparency = 1,
             Text = label,
             TextColor3 = T.textMuted,
             Font = Enum.Font.Gotham,
-            TextSize = 12,
+            TextSize = 10,
             TextXAlignment = Enum.TextXAlignment.Left,
             ZIndex = 13,
-        }, row)
+        }, wrap)
 
         local trigger = make("TextButton", {
-            Size = UDim2.new(0.54, 0, 1, 0),
-            Position = UDim2.new(0.46, 0, 0, 0),
+            Size = UDim2.new(1, 0, 0, 28),
+            Position = UDim2.new(0, 0, 0, 16),
             BackgroundColor3 = T.bgInput,
-            Text = tostring(cfg.State.opts[optKey] or options[1] or "Select") .. "  v",
+            Text = "  " .. tostring(cfg.State.opts[optKey] or options[1] or "Select"),
             TextColor3 = T.text,
             Font = Enum.Font.GothamMedium,
             TextSize = 11,
+            TextXAlignment = Enum.TextXAlignment.Left,
             TextTruncate = Enum.TextTruncate.AtEnd,
             ZIndex = 13,
-        }, row)
+        }, wrap)
         corner(trigger, 6)
-        stroke(trigger, T.border, 1, 0.35)
+        stroke(trigger, T.border, 1, 0.25)
+        make("TextLabel", {
+            Size = UDim2.new(0, 20, 1, 0),
+            Position = UDim2.new(1, -22, 0, 0),
+            BackgroundTransparency = 1,
+            Text = "v",
+            TextColor3 = T.textMuted,
+            Font = Enum.Font.GothamBold,
+            TextSize = 10,
+            ZIndex = 14,
+        }, trigger)
 
         trigger.MouseButton1Click:Connect(function()
             if activeMenu then
@@ -497,25 +679,25 @@ function U.createApp(cfg)
             popupOverlay.Visible = true
             local abs = trigger.AbsolutePosition
             local sz = trigger.AbsoluteSize
-            local listH = math.min(200, (#options * 28) + 8)
+            local listH = math.min(180, (#options * 26) + 8)
             local menu = make("ScrollingFrame", {
-                Size = UDim2.new(0, math.max(160, sz.X), 0, listH),
+                Size = UDim2.new(0, math.max(150, sz.X), 0, listH),
                 Position = UDim2.new(0, abs.X, 0, abs.Y + sz.Y + 4),
                 BackgroundColor3 = T.bgDropdown,
                 BorderSizePixel = 0,
-                ScrollBarThickness = 4,
-                CanvasSize = UDim2.new(0, 0, 0, (#options * 28) + 8),
+                ScrollBarThickness = 3,
+                CanvasSize = UDim2.new(0, 0, 0, (#options * 26) + 8),
                 ZIndex = 50,
             }, sg)
-            corner(menu, 8)
-            stroke(menu, T.borderAccent, 1, 0.25)
+            corner(menu, 7)
+            stroke(menu, T.borderAccent, 1, 0.2)
             make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, menu)
             make("UIListLayout", { Padding = UDim.new(0, 2) }, menu)
 
             for _, opt in ipairs(options) do
                 local val = tostring(opt)
                 local itemBtn = make("TextButton", {
-                    Size = UDim2.new(1, -4, 0, 26),
+                    Size = UDim2.new(1, -4, 0, 24),
                     BackgroundColor3 = (cfg.State.opts[optKey] == val) and T.accentSoft or T.bgDropdown,
                     Text = "  " .. val,
                     TextColor3 = T.text,
@@ -527,7 +709,7 @@ function U.createApp(cfg)
                 corner(itemBtn, 5)
                 itemBtn.MouseButton1Click:Connect(function()
                     cfg.State.opts[optKey] = val
-                    trigger.Text = val .. "  v"
+                    trigger.Text = "  " .. val
                     closeMenu()
                     if onSelect then pcall(onSelect, val) end
                 end)
