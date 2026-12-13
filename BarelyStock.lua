@@ -1293,9 +1293,10 @@ end)
 
 -- Farm tab. Uses the game's own auto pathways found by read-only
 -- discovery: the Setting event for auto toggles, Story and Raid
--- start invokes, Claim invokes, and the public PetsUI hatch calls.
--- Auto summon is intentionally not included, its pathway is not
--- verified yet.
+-- start invokes, Claim invokes, the public PetsUI hatch calls, and
+-- the Roll invoke for auto summon x50. Raid needs a lobby first:
+-- create(diff, bossKey), then start. Auto summon spends gems, so it
+-- is never enabled by Auto All.
 local farmPage = pages.Farm
 local farmScroll = new("ScrollingFrame", {
 	BackgroundTransparency = 1,
@@ -1318,9 +1319,17 @@ local farm = {
 	claim = false,
 	hatch = false,
 	afk = false,
+	summon = false,
 	diff = 1,
+	raidDiff = 1,
+	raidBoss = "raid_gun",
+	raidBossIndex = 1,
+	gemFloor = 0,
+	bannerIndex = 1,
+	summonPulls = 0,
 }
-local farmLoops = { claim = false, hatch = false, afk = false }
+local farmLoops = { claim = false, hatch = false, afk = false, raid = false, summon = false }
+local farmLastRaidAttempt = 0
 
 local farmCard = card(farmScroll, UDim2.new(1, -8, 0, 118), UDim2.new(0, 0, 0, 0))
 farmCard.LayoutOrder = 1
@@ -1349,6 +1358,7 @@ local function farmSummary()
 	if farm.claim then table.insert(parts, "Claim") end
 	if farm.hatch then table.insert(parts, "Hatch") end
 	if farm.afk then table.insert(parts, "Anti AFK") end
+	if farm.summon then table.insert(parts, "Summon x50") end
 	if #parts == 0 then
 		return "idle"
 	end
@@ -1388,8 +1398,9 @@ local function invokeRemote(name, ...)
 		return false, name .. " remote missing"
 	end
 	local args = { ... }
+	local argCount = select("#", ...)
 	local ok, result = pcall(function()
-		return remote:InvokeServer(table.unpack(args))
+		return remote:InvokeServer(table.unpack(args, 1, argCount))
 	end)
 	return ok, result
 end
@@ -1498,7 +1509,235 @@ local function startAfkLoop()
 	end)
 end
 
-local farmTogglesCard = card(farmScroll, UDim2.new(1, -8, 0, 356), UDim2.new(0, 0, 0, 0))
+
+local summonToggle
+
+local function shortResult(result)
+	if result == nil then
+		return "no reply"
+	end
+	if type(result) == "table" then
+		if type(result.msg) == "string" then
+			return result.msg:sub(1, 60)
+		end
+		local count = 0
+		for _ in pairs(result) do
+			count = count + 1
+		end
+		return "table " .. count .. " entries"
+	end
+	return tostring(result):sub(1, 60)
+end
+
+local function raidBossList()
+	local list = { "raid_gun" }
+	pcall(function()
+		local Raid = require(ReplicatedStorage.Shared.Raid)
+		if type(Raid.List) == "table" and #Raid.List > 0 then
+			list = {}
+			for _, key in ipairs(Raid.List) do
+				if type(key) == "string" then
+					table.insert(list, key)
+				end
+			end
+			if #list == 0 then
+				list = { "raid_gun" }
+			end
+		elseif type(Raid.BossKey) == "string" then
+			list = { Raid.BossKey }
+		end
+	end)
+	return list
+end
+
+local function inRaidNow()
+	local readable, value = false, false
+	pcall(function()
+		local RaidUI = require(ReplicatedStorage.Client.RaidUI)
+		if type(RaidUI.InRaid) == "function" then
+			value = RaidUI.InRaid() == true
+			readable = true
+		end
+	end)
+	return readable, value
+end
+
+local function startRaidOnce()
+	farmLastRaidAttempt = os.clock()
+	local okCreate, createResult = invokeRemote("Raid", "create", farm.raidDiff, farm.raidBoss)
+	refreshFarmStatus("raid create " .. farm.raidBoss .. " diff " .. farm.raidDiff
+		.. ": " .. (okCreate and shortResult(createResult) or ("failed " .. shortResult(createResult))))
+	task.wait(1.5 + math.random() * 1.5)
+	local okStart, startResult = invokeRemote("Raid", "start")
+	if okStart then
+		refreshFarmStatus("raid start sent: " .. shortResult(startResult))
+	else
+		refreshFarmStatus("raid start failed: " .. shortResult(startResult))
+	end
+	return okCreate, okStart
+end
+
+local function startRaidLoop()
+	if farmLoops.raid then
+		return
+	end
+	farmLoops.raid = true
+	task.spawn(function()
+		while alive and farm.raid do
+			local readable, inRaid = inRaidNow()
+			local sinceAttempt = os.clock() - farmLastRaidAttempt
+			local minGap = 45
+			if readable and not inRaid and farmLastRaidAttempt > 0 then
+				minGap = 20
+			end
+			if inRaid then
+				refreshFarmStatus("raid in progress")
+			elseif sinceAttempt >= minGap then
+				startRaidOnce()
+			end
+			if not waitWhile(math.random(15, 30), "raid") then
+				break
+			end
+		end
+		farmLoops.raid = false
+	end)
+end
+
+local function bannerList()
+	local list = { { id = nil, name = "Standard" } }
+	pcall(function()
+		local Defs = require(ReplicatedStorage.Shared.Defs)
+		if type(Defs.Banners) == "table" then
+			for _, banner in ipairs(Defs.Banners) do
+				if type(banner) == "table" and type(banner.id) == "string" then
+					table.insert(list, { id = banner.id, name = tostring(banner.name or banner.id) })
+				end
+			end
+		end
+	end)
+	return list
+end
+
+local function summonResultNote(result)
+	if type(result) ~= "table" then
+		return shortResult(result)
+	end
+	if type(result.msg) == "string" then
+		return result.msg:sub(1, 60)
+	end
+	local count, best = 0, 0
+	local function scan(tbl, depth)
+		if depth > 3 then
+			return
+		end
+		for _, value in pairs(tbl) do
+			if type(value) == "table" then
+				if type(value.rarity) == "number" then
+					count = count + 1
+					if value.rarity > best then
+						best = value.rarity
+					end
+				end
+				if value.secret == true then
+					best = math.max(best, 99)
+				end
+				scan(value, depth + 1)
+			end
+		end
+	end
+	scan(result, 1)
+	if count > 0 then
+		if best >= 99 then
+			return count .. " results, SECRET in results"
+		end
+		return count .. " results, best rarity " .. best
+	end
+	return shortResult(result)
+end
+
+local function startSummonLoop()
+	if farmLoops.summon then
+		return
+	end
+	farmLoops.summon = true
+	task.spawn(function()
+		fireSetting("opt", { "skipSummon", true })
+		fireSetting("opt", { "hideSummon", true })
+		local errors = 0
+		while alive and farm.summon do
+			local data = getData()
+			local gems = data and tonumber(data.gems) or nil
+			if not gems then
+				refreshFarmStatus("summon waiting for data")
+				if not waitWhile(10, "summon") then
+					break
+				end
+			elseif gems < 5000 + farm.gemFloor then
+				farm.summon = false
+				if summonToggle then
+					summonToggle.set(false)
+				end
+				refreshFarmStatus("summon stopped, gems " .. gems
+					.. " below " .. (5000 + farm.gemFloor))
+				break
+			else
+				local banners = bannerList()
+				local banner = banners[math.min(farm.bannerIndex, #banners)] or banners[1]
+				local featuredId, tierId = nil, nil
+				pcall(function()
+					local BannerUI = require(ReplicatedStorage.Client.BannerUI)
+					if banner.id == nil and type(BannerUI.FeaturedNow) == "function" then
+						featuredId = BannerUI.FeaturedNow()
+					end
+					if type(BannerUI.TierId) == "function" then
+						tierId = BannerUI.TierId()
+					end
+				end)
+				local ok, result = invokeRemote("Roll", 50, banner.id, nil, featuredId, tierId)
+				if ok then
+					errors = 0
+					farm.summonPulls = farm.summonPulls + 1
+					local after = getData()
+					local left = after and tonumber(after.gems) or gems - 5000
+					refreshFarmStatus("summon x50 #" .. farm.summonPulls .. " "
+						.. banner.name .. ", gems left " .. tostring(left)
+						.. ", " .. summonResultNote(result))
+					local pace = nil
+					pcall(function()
+						local Defs = require(ReplicatedStorage.Shared.Defs)
+						if type(Defs.SummonWait) == "function" then
+							pace = tonumber(Defs.SummonWait(50))
+						end
+					end)
+					if not pace or pace < 1 or pace > 120 then
+						pace = math.random(10, 15)
+					end
+					if not waitWhile(pace + 2 + math.random() * 3, "summon") then
+						break
+					end
+				else
+					errors = errors + 1
+					refreshFarmStatus("summon failed (" .. errors .. "/3): "
+						.. shortResult(result))
+					if errors >= 3 then
+						farm.summon = false
+						if summonToggle then
+							summonToggle.set(false)
+						end
+						refreshFarmStatus("summon stopped after 3 errors")
+						break
+					end
+					if not waitWhile(math.random(30, 60), "summon") then
+						break
+					end
+				end
+			end
+		end
+		farmLoops.summon = false
+	end)
+end
+
+local farmTogglesCard = card(farmScroll, UDim2.new(1, -8, 0, 436), UDim2.new(0, 0, 0, 0))
 farmTogglesCard.LayoutOrder = 2
 label(farmTogglesCard, "Auto toggles", UDim2.new(1, -36, 0, 26),
 	UDim2.new(0, 18, 0, 14), 17, C.text, true)
@@ -1562,6 +1801,9 @@ end)
 raidToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(3, "Raid Auto")), false,
 	function(state)
 		farm.raid = state
+		if state then
+			startRaidLoop()
+		end
 		local ok, err = fireSetting("raidAuto", state)
 		if not ok then
 			refreshFarmStatus("raidAuto failed: " .. tostring(err):sub(1, 60))
@@ -1597,8 +1839,19 @@ afkToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(6, "Anti AFK"))
 		refreshFarmStatus()
 	end)
 
+summonToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(7, "Auto Summon x50")), false,
+	function(state)
+		farm.summon = state
+		if state then
+			startSummonLoop()
+		end
+		refreshFarmStatus()
+	end)
+
 label(farmTogglesCard, "Auto Hatch consumes your pet and beast eggs.",
-	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 328), 12, C.muted, false)
+	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 384), 12, C.muted, false)
+label(farmTogglesCard, "Auto Summon spends 5000 gems per x50 pull. Auto All never enables it.",
+	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 404), 12, C.muted, false)
 
 local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 63), false,
 	function(state)
@@ -1608,6 +1861,9 @@ local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 63), false,
 		applyStoryMode(state and true or false, true)
 		farm.raid = state
 		raidToggle.set(state)
+		if state then
+			startRaidLoop()
+		end
 		fireSetting("raidAuto", state)
 		farm.claim = state
 		claimToggle.set(state)
@@ -1627,7 +1883,7 @@ local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 63), false,
 		refreshFarmStatus(state and "Auto All on" or "Auto All off")
 	end)
 
-local farmActionsCard = card(farmScroll, UDim2.new(1, -8, 0, 196), UDim2.new(0, 0, 0, 0))
+local farmActionsCard = card(farmScroll, UDim2.new(1, -8, 0, 308), UDim2.new(0, 0, 0, 0))
 farmActionsCard.LayoutOrder = 3
 label(farmActionsCard, "Actions", UDim2.new(1, -36, 0, 26),
 	UDim2.new(0, 18, 0, 14), 17, C.text, true)
@@ -1640,8 +1896,16 @@ local startRaidButton = button(farmActionsCard, "Start Raid",
 	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 108))
 local claimNowButton = button(farmActionsCard, "Claim Now",
 	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 108))
-label(farmActionsCard, "Auto summon is not included yet, its pathway is unverified.",
-	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 164), 12, C.muted, false)
+local raidBossButton = button(farmActionsCard, "Boss: raid_gun",
+	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 164))
+local raidDiffButton = button(farmActionsCard, "Raid Diff 1",
+	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 164))
+local bannerButton = button(farmActionsCard, "Banner: Standard",
+	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 220))
+local gemFloorButton = button(farmActionsCard, "Gem floor: 0",
+	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 220))
+label(farmActionsCard, "Raid creates a lobby first, then starts. Summon uses skip animation.",
+	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 276), 12, C.muted, false)
 
 connect(diffButton.MouseButton1Click, function()
 	farm.diff = farm.diff % 4 + 1
@@ -1683,13 +1947,38 @@ end)
 
 connect(startRaidButton.MouseButton1Click, function()
 	task.spawn(function()
-		local ok, result = invokeRemote("Raid", "start")
-		if ok then
-			refreshFarmStatus("raid start sent")
-		else
-			refreshFarmStatus("raid start failed: " .. tostring(result):sub(1, 60))
-		end
+		startRaidOnce()
 	end)
+end)
+
+connect(raidBossButton.MouseButton1Click, function()
+	local list = raidBossList()
+	farm.raidBossIndex = farm.raidBossIndex % #list + 1
+	farm.raidBoss = list[farm.raidBossIndex]
+	raidBossButton.Text = "Boss: " .. farm.raidBoss
+end)
+
+connect(raidDiffButton.MouseButton1Click, function()
+	farm.raidDiff = farm.raidDiff % 3 + 1
+	raidDiffButton.Text = "Raid Diff " .. farm.raidDiff
+end)
+
+connect(bannerButton.MouseButton1Click, function()
+	local list = bannerList()
+	farm.bannerIndex = farm.bannerIndex % #list + 1
+	bannerButton.Text = "Banner: " .. list[farm.bannerIndex].name
+end)
+
+connect(gemFloorButton.MouseButton1Click, function()
+	local floors = { 0, 5000, 20000, 50000 }
+	local index = 1
+	for i, value in ipairs(floors) do
+		if value == farm.gemFloor then
+			index = i
+		end
+	end
+	farm.gemFloor = floors[index % #floors + 1]
+	gemFloorButton.Text = "Gem floor: " .. farm.gemFloor
 end)
 
 connect(claimNowButton.MouseButton1Click, function()
@@ -1715,6 +2004,7 @@ task.spawn(function()
 	if data.raidAuto == true then
 		farm.raid = true
 		raidToggle.set(true)
+		startRaidLoop()
 	end
 	refreshFarmStatus()
 end)
