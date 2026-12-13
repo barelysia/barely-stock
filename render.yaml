@@ -1,0 +1,16 @@
+# Render blueprint for the Barely Stock Monitor testing server.
+# Deploy link: https://render.com/deploy?repo=https://github.com/barelysia/barely-stock
+# Render prompts for STOCK_TOKEN during setup because sync is false.
+# The token value is never stored in this repo.
+services:
+  - type: web
+    name: barely-stock
+    runtime: node
+    plan: free
+    rootDir: render
+    buildCommand: echo no build needed
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: STOCK_TOKEN
+        sync: false

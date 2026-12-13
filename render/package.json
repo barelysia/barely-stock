@@ -1,0 +1,1 @@
+{"description":"Barely Stock Monitor server, zero dependencies, Node.js built-ins only.","engines":{"node":">=18"},"main":"server.js","name":"barely-stock-server","private":true,"scripts":{"start":"node server.js"},"version":"1.0.0"}
