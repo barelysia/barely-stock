@@ -22,9 +22,11 @@ local STOCK_TOKEN = "__STOCK_TOKEN__"
 -- Point this to your public repo raw base URL (or Cloudflare Worker /modules/ path)
 local MODULE_BASE = "https://raw.githubusercontent.com/barelysia/barely-stock/main/modules/"
 
+local CACHE_BUST = tostring(os.time())
+
 local function loadMod(name)
     local ok, src = pcall(function()
-        return game:HttpGet(MODULE_BASE .. name .. ".lua")
+        return game:HttpGet(MODULE_BASE .. name .. ".lua?v=" .. CACHE_BUST)
     end)
     if not ok or type(src) ~= "string" or #src == 0 then
         warn("[BarelyStockV2] Failed to fetch module: " .. name)
@@ -62,41 +64,56 @@ if not okApp or not app then
 end
 
 -- Home Tab
-local home = app.addTab("Home")
-local info = app.addCard(home, "Welcome", "master")
-app.addNote(info, "Barely Stock v2 Modular is running. Each module loads separately so Delta never hits the 200-local Luau limit.")
-app.addNote(info, "Test in alt YOOPLY003 first. Resource-spending toggles stay OFF by default.")
+pcall(function()
+    local home = app.addTab("Home")
+    local info = app.addCard(home, "Welcome", "master")
+    app.addNote(info, "Barely Stock v2 Modular is running. Each module loads separately so Delta never hits the 200-local Luau limit.")
+    app.addNote(info, "Test in alt YOOPLY003 first. Resource-spending toggles stay OFF by default.")
+end)
 
 -- Optional feature modules (isolated via pcall so one failure never kills the GUI)
 local farm = loadMod("farm")
 if farm and farm.buildTab then
     local ok, err = pcall(farm.buildTab, cfg, G, app)
-    if not ok then warn("[BarelyStockV2] Farm tab err: " .. tostring(err)) end
+    if not ok then
+        notify("BSv2 Farm Err", tostring(err), 10)
+        warn("[BarelyStockV2] Farm tab err: " .. tostring(err))
+    end
 end
 
 local econ = loadMod("economy")
 if econ and econ.buildTab then
     local ok, err = pcall(econ.buildTab, cfg, G, app)
-    if not ok then warn("[BarelyStockV2] Economy tab err: " .. tostring(err)) end
+    if not ok then
+        notify("BSv2 Econ Err", tostring(err), 10)
+        warn("[BarelyStockV2] Economy tab err: " .. tostring(err))
+    end
 end
 
 local mon = loadMod("monitor")
 if mon and mon.buildTab then
     local ok, err = pcall(mon.buildTab, cfg, G, app)
-    if not ok then warn("[BarelyStockV2] Monitor tab err: " .. tostring(err)) end
+    if not ok then
+        notify("BSv2 Mon Err", tostring(err), 10)
+        warn("[BarelyStockV2] Monitor tab err: " .. tostring(err))
+    end
 end
 
 -- Settings Tab
-local settings = app.addTab("Settings")
-local stCard = app.addCard(settings, "Controls")
-app.addButton(stCard, "Refresh Status", function()
-    app.refreshStatus()
+pcall(function()
+    local settings = app.addTab("Settings")
+    local stCard = app.addCard(settings, "Controls")
+    app.addButton(stCard, "Refresh Status", function()
+        app.refreshStatus()
+    end)
+    app.addButton(stCard, "Stop All Toggles", function()
+        cfg.stopAll()
+        app.refreshToggles()
+        app.refreshStatus()
+    end, true)
 end)
-app.addButton(stCard, "Stop All Toggles", function()
-    cfg.stopAll()
-    app.refreshToggles()
-    app.refreshStatus()
-end, true)
+
+if app.win then app.win.Visible = true end
 
 local okSel, errSel = pcall(app.selectTab, "Home")
 if not okSel then
