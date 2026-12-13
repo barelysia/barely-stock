@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-dupeall"
+S.version="v2026.12.14-waveexit"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -1883,6 +1883,13 @@ manualRaid=false,
 gameAutoKillNote="",
 leftRaidForStory=false,
 lastAutoKillCheck=0,
+waveExitAt=0,
+waveExitTries=0,
+waveNote="",
+waveNoteAt=0,
+storyBlockSince=0,
+storyBlockKey="",
+storyBlockLeaveAt=0,
 }
 F.farmLoops={claim=false,hatch=false,afk=false,raid=false,summon=false,bestHeroes=false,bestPet=false,bestGear=false,level80=false,dupe5=false,gear5=false,crests=false,priority=false,elemRush=false,bossRush=false,worldBoss=false,guildBoss=false,secretBoss=false,specials=false,gearAbilities=false,chapterRun=false,waveFarm=false,arena=false,recovery=false}
 UI.farmUiRefs={}
@@ -2109,6 +2116,199 @@ local f,c=pcall(function()
 return a:InvokeServer(table.unpack(e,1,b))
 end)
 return f,c
+end
+
+function F.guiVisible(obj)
+local cur=obj
+while cur and cur~=game do
+if cur:IsA("GuiObject") and not cur.Visible then return false end
+cur=cur.Parent
+end
+return true
+end
+function F.waveModeState(data,forceFresh)
+if not forceFresh and F.waveCache and os.clock()-(F.waveCache.at or 0)<2 then
+return F.waveCache.active,F.waveCache.waveNum,F.waveCache.evidence
+end
+local waveNum=data and tonumber(data.wave) or nil
+local evidence=""
+if data then
+if data.waveActive==true or data.inWave==true or data.infinityActive==true or data.inInfinity==true then
+evidence="data wave flag"
+end
+for _,key in ipairs({"mode","battleMode","currentMode","activity","state"}) do
+local v=data[key]
+if type(v)=="string" then
+local low=string.lower(v)
+if string.find(low,"infinity",1,true) or string.find(low,"wave",1,true) then evidence="data "..key.."="..v end
+end
+end
+end
+local sawWave,sawBest,sawBossIn,sawInfinity=false,false,false,false
+pcall(function()
+local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not pg then return end
+for _,obj in ipairs(pg:GetDescendants()) do
+if obj:IsA("TextLabel") and F.guiVisible(obj) and not (UI.gui and obj:IsDescendantOf(UI.gui)) then
+local txt=string.upper(obj.Text or "")
+local n=string.match(txt,"^%s*WAVE%s+(%d+)")
+if n then sawWave=true waveNum=tonumber(n) or waveNum end
+if string.find(txt,"BEST",1,true) and string.match(txt,"%d+") then sawBest=true end
+if string.find(txt,"BOSS IN",1,true) then sawBossIn=true end
+if string.find(txt,"INFINITY",1,true) then sawInfinity=true end
+end
+end
+end)
+local active=evidence~="" or sawInfinity or (sawWave and (sawBest or sawBossIn))
+if active and evidence=="" then
+evidence=sawInfinity and "Infinity HUD" or "Wave HUD"
+end
+F.waveCache={at=os.clock(),active=active,waveNum=waveNum,evidence=evidence}
+return active,waveNum,evidence
+end
+function F.clickGameLeaveButton()
+local clicked=false
+local wanted={leave=true,exit=true,quit=true,["give up"]=true,["leave battle"]=true,["leave wave"]=true,["exit wave"]=true,["leave infinity"]=true,["exit infinity"]=true,["back to lobby"]=true,["return to lobby"]=true,lobby=true}
+pcall(function()
+local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not pg then return end
+for _,obj in ipairs(pg:GetDescendants()) do
+if obj:IsA("TextButton") and F.guiVisible(obj) and not (UI.gui and obj:IsDescendantOf(UI.gui)) then
+local txt=string.lower(string.gsub(obj.Text or "","^%s*(.-)%s*$","%1"))
+local name=string.lower(obj.Name or "")
+if wanted[txt] or string.find(name,"leavewave",1,true) or string.find(name,"exitwave",1,true) or string.find(name,"leaveinfinity",1,true) then
+if type(firesignal)=="function" then firesignal(obj.MouseButton1Click) clicked=true
+elseif type(getconnections)=="function" then
+for _,c in ipairs(getconnections(obj.MouseButton1Click)) do pcall(function() c:Fire() end) clicked=true end
+end
+if clicked then break end
+end
+end
+end
+end)
+return clicked
+end
+function F.setWaveNote(msg)
+farm.waveNote=msg
+farm.waveNoteAt=os.clock()
+farm.recActivity=msg
+F.setCardStatus("wave",msg)
+F.refreshFarmStatus(msg)
+if F.recommendedStatus then F.recommendedStatus() end
+end
+function F.leaveWaveForStory(reason,force)
+if farm.waveFarm then
+F.setWaveNote("Infinity Wave kept: manual Wave Farming toggle is ON")
+return false,"manual wave"
+end
+if not farm.recommended and not farm.priority then return false,"not recommended" end
+local data=S.getData()
+local active,waveNum,evidence=F.waveModeState(data)
+if not active then return false,"no wave" end
+if not force and os.clock()-(farm.waveExitAt or 0)<20 then
+return false,"wave exit throttled"
+end
+farm.waveExitAt=os.clock()
+farm.waveExitTries=(farm.waveExitTries or 0)+1
+local label="Infinity Wave"..(waveNum and (" "..waveNum) or "")
+F.setWaveNote("Leaving "..label.." to start Story ("..tostring(reason or "Story First")..", "..evidence..")")
+local attempts={}
+local function tryRemote(name,action)
+if F.getRemote(name) then
+local ok,res=F.invokeRemote(name,action)
+table.insert(attempts,name.." "..action.." "..(ok and F.shortResult(res) or "failed"))
+task.wait(0.6)
+end
+end
+tryRemote("Story","leave")
+local still=F.waveModeState(S.getData(),true)
+if still then tryRemote("Wave","leave") end
+still=F.waveModeState(S.getData(),true)
+if still then tryRemote("Battle","leave") end
+still=F.waveModeState(S.getData(),true)
+if still and F.clickGameLeaveButton() then
+table.insert(attempts,"GUI leave button")
+task.wait(0.8)
+end
+local afterActive,afterWave=F.waveModeState(S.getData(),true)
+if afterActive then
+F.setWaveNote("Still in Infinity Wave"..(afterWave and (" "..afterWave) or "")..", Story blocked, exit tried: "..table.concat(attempts,", ")..". Retrying soon")
+return true,"still wave"
+end
+farm.storyBlockSince=0
+farm.storyBlockKey=""
+F.setWaveNote("Left "..label..", starting Story now")
+return true,"left wave"
+end
+function F.nonStoryBlocker(data)
+local waveActive,waveNum,evidence=F.waveModeState(data)
+if waveActive then return "Infinity Wave"..(waveNum and (" "..waveNum) or ""),"wave",evidence end
+local readable,inRaid=F.inRaidNow()
+if readable and inRaid then return "Raid battle","raid","RaidUI.InRaid" end
+return nil,nil,nil
+end
+function F.handleStoryBlocker(data,ready,secretOn)
+if secretOn or ready then
+farm.storyBlockSince=0
+farm.storyBlockKey=""
+return nil
+end
+if not farm.recommended and not farm.priority then return nil end
+if farm.waveFarm then
+local wa,wn=F.waveModeState(data)
+if wa and os.clock()-(farm.waveNoteAt or 0)>60 then F.setWaveNote("Infinity Wave"..(wn and (" "..wn) or "").." kept: manual Wave Farming toggle is ON, Story will not force exit") end
+return nil
+end
+local pending=F.adapt().pending
+local blocker,kind,evidence=F.nonStoryBlocker(data)
+if not blocker then
+farm.storyBlockSince=0
+farm.storyBlockKey=""
+return nil
+end
+local now=os.clock()
+if farm.storyBlockKey~=kind or farm.storyBlockSince==0 then
+farm.storyBlockKey=kind
+farm.storyBlockSince=now
+end
+local blockedFor=math.floor(now-farm.storyBlockSince)
+if pending and pending.mode=="Story" then
+local pendingFor=now-(pending.at or now)
+if kind=="wave" and pendingFor<15 then
+F.setWaveNote(blocker.." still showing, checking Story transition ("..math.floor(pendingFor).."s)")
+return "waiting"
+end
+if kind=="wave" and pendingFor>=15 then
+F.adapt().pending=nil
+if F.priorityLast then F.priorityLast.storyPriority=0 end
+local attempted,result=F.leaveWaveForStory("Story start did not leave Infinity",true)
+F.setWaveNote(blocker.." blocked Story start for "..blockedFor.."s, "..(result=="left wave" and "left Infinity, retrying Story" or "exit attempted, retrying Story"))
+return attempted and "retry-story" or "blocked"
+end
+end
+if pending and pending.mode~="Story" then
+if blockedFor>=60 and now-(farm.storyBlockLeaveAt or 0)>=60 then
+farm.storyBlockLeaveAt=now
+if kind=="wave" then F.leaveWaveForStory("non-Story battle blocked Story 60s",true)
+elseif kind=="raid" then F.leaveRaidForStory("non-Story battle blocked Story 60s") end
+F.setWaveNote(blocker.." blocked Story for "..blockedFor.."s, leave attempted once")
+return "blocked"
+end
+F.setWaveNote(blocker.." is active, Story waiting ("..blockedFor.."s, "..tostring(evidence)..")")
+return "blocked"
+end
+if kind=="wave" then
+local attempted,result=F.leaveWaveForStory("Story First",false)
+if result=="left wave" then return "retry-story" end
+if attempted then return "blocked" end
+return "blocked"
+end
+if kind=="raid" then
+F.leaveRaidForStory("Story First")
+F.setWaveNote("Raid battle blocked Story, leaving raid to start Story")
+return "blocked"
+end
+return nil
 end
 function F.waitWhile(c,a)
 local b=0
@@ -4089,6 +4289,10 @@ return c
 end
 function F.startStoryOnce()
 local c=S.getData()
+if (farm.recommended or farm.priority) and not farm.waveFarm and not farm.secretActive then
+local _,_,_,_,readyNow=F.recPhase(c)
+if not readyNow then F.leaveWaveForStory("before Story start",false) c=S.getData() end
+end
 local a=F.storyTargetStage(c)
 local d=F.storyDiffResolved(c)
 if farm.recommended or farm.priority then
@@ -4102,14 +4306,31 @@ F.adaptBegin("Story",a,d,c)
 farm.recActivity=F.adaptStatusText(c)
 F.setCardStatus("story",F.adaptStatusText(c))
 end
-local e,b=F.invokeRemote("Story","run",a,d)
-if e then
-F.refreshFarmStatus("story run stage "..a.." diff "..d
-.." ("..farm.storyPlan..")")
-else
-F.refreshFarmStatus("story run failed: "..F.shortResult(b))
+local e,b=F.invokeRemote("Story","start",a,d)
+local good,msg=F.responseState(e,b)
+local via="start"
+if not good then
+local e2,b2=F.invokeRemote("Story","run",a,d)
+local good2,msg2=F.responseState(e2,b2)
+if good2 then e,b,good,msg,via=e2,b2,true,msg2,"run" else msg=msg.." / run: "..msg2 end
 end
-return e
+if good then
+farm.storyBlockSince=0
+farm.storyBlockKey=""
+F.refreshFarmStatus("story "..via.." stage "..a.." diff "..d
+.." ("..farm.storyPlan..")")
+F.setCardStatus("story","Story stage "..a.." diff "..d.." started via "..via)
+else
+if farm.recommended or farm.priority then
+F.adapt().pending=nil
+F.adapt().reason="story start rejected: "..msg..", leaving Infinity and retrying"
+farm.recActivity=F.adapt().reason
+F.leaveWaveForStory("Story start rejected",true)
+end
+F.refreshFarmStatus("story start failed: "..msg)
+F.setCardStatus("story","Story start rejected: "..msg)
+end
+return good
 end
 function F.startElemOnce()
 local c=S.getData()
@@ -4347,6 +4568,7 @@ end
 F.farmLoops.priority=true
 task.spawn(function()
 while S.alive and farm.priority do
+local blockerState=nil
 if F.resting()then
 F.setCardStatus("priority","Resting after losses")
 else
@@ -4359,6 +4581,7 @@ if farm.recommended or farm.priority then
 local _,_,_,_,rdy=F.recPhase(pdata)
 recReady=rdy
 end
+blockerState=F.handleStoryBlocker(pdata,recReady,secretOn)
 local pending=F.adapt().pending
 for _,b in ipairs(F.priorityModes)do
 local c=farm[b.flag]
@@ -4378,6 +4601,12 @@ end
 if secretOn and b.flag~="secretBoss" then
 c=false
 end
+if (blockerState=="blocked" or blockerState=="waiting") and b.flag~="secretBoss" then
+c=false
+end
+if blockerState=="retry-story" and b.flag~="storyPriority" and b.flag~="secretBoss" then
+c=false
+end
 if b.flag=="secretBoss" and not secretOn and not farm.secretBoss then
 c=false
 end
@@ -4395,10 +4624,10 @@ F.setCardStatus("priority",a.flag=="secretBoss" and "SECRET BOSS ACTIVE priority
 F.refreshFarmStatus("priority: "..a.label)
 pcall(a.action)
 else
-F.setCardStatus("priority",pending and ("In battle: "..F.adaptStatusText(pdata)) or F.adaptStatusText(pdata))
+F.setCardStatus("priority",blockerState and farm.waveNote~="" and farm.waveNote or (pending and ("In battle: "..F.adaptStatusText(pdata)) or F.adaptStatusText(pdata)))
 end
 end
-if not F.waitWhile(math.random(20,40),"priority")then
+if not F.waitWhile(blockerState and 5 or math.random(20,40),"priority")then
 break
 end
 end
@@ -5011,7 +5240,7 @@ F.startPriorityLoop()
 end
 F.refreshFarmStatus()
 end)
-S.note(UI.priorityCard,"Order: World Boss, Guild Boss, Elemental Rush, Boss Rush, Raid, Arena, Chapter Speedrun, Story. Enabled modes run one at a time in this order.",156,58)
+S.note(UI.priorityCard,"Order: Secret Boss, Story first until done, then Raid and other modes. Infinity Wave is left automatically unless Wave Farming is manually ON.",156,58)
 UI.elemCard=S.card(UI.farmLeft,UDim2.new(1,0,0,282),UDim2.new(0,0,0,0))
 UI.elemCard.LayoutOrder=6
 S.cardHeader(UI.elemCard,"Elemental Rush")
@@ -5285,13 +5514,13 @@ end
 local data=S.getData()
 local gems=data and tonumber(data.gems) or 0
 local phase,power,minLv,avgLv,ready,reason=F.recPhase(data)
-local activity=farm.secretActive and "SECRET BOSS ACTIVE priority" or F.adaptStatusText(data)
+local activity=farm.secretActive and "SECRET BOSS ACTIVE priority" or ((farm.waveNote~="" and os.clock()-(farm.waveNoteAt or 0)<90) and farm.waveNote or F.adaptStatusText(data))
 local nextStep
 local backoffLeft=math.ceil((farm.recBackoffUntil or 0)-os.clock())
 if backoffLeft>0 then
 nextStep="raid retry in "..math.ceil(backoffLeft/60).." min after defeat, story farm easier target"
 elseif not ready then
-nextStep="finish story first ("..reason..")"
+nextStep=(farm.waveNote~="" and os.clock()-(farm.waveNoteAt or 0)<90) and farm.waveNote or ("finish story first ("..reason..")")
 elseif phase=="Phase 3 Settle" then
 nextStep="raid loop, summon x50 at 5000 gems"
 else
@@ -5316,8 +5545,13 @@ F.adapt()
 farm.recActivity="Story first, leveling team to 60/80 with XP scrolls, raid locked until story done or 45000 power min lv60"
 farm.manualRaid=false
 farm.leftRaidForStory=false
+farm.waveExitAt=0
+farm.waveExitTries=0
+farm.waveNote=""
+farm.storyBlockSince=0
+farm.storyBlockKey=""
 F.killGameAutos("Recommended on")
-if not F.raidGateOpen() then F.leaveRaidForStory("Recommended on, gate closed") end
+if not F.raidGateOpen() then F.leaveRaidForStory("Recommended on, gate closed") F.leaveWaveForStory("Recommended on, Story First",true) end
 end
 farm.battle=state
 if UI.battleToggle then UI.battleToggle.set(state) end
@@ -5414,6 +5648,8 @@ end
 if not gateNow and inRaid then F.leaveRaidForStory("guard, gate closed") end
 end
 F.secretBossCheck(false)
+local _,_,_,_,readyGuard=F.recPhase(data)
+F.handleStoryBlocker(data,readyGuard,farm.secretActive)
 F.adaptCheck(data)
 local phase,_,_,_,_,ready=F.recPhase(data)
 if farm.secretActive then
@@ -5442,7 +5678,7 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story easy to hard. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, crests, claim, hatch, anti AFK, summon x50 standard. Eat Taiyaki manually.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, leave Infinity Wave, then finish Story easy to hard. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, crests, claim, hatch, anti AFK, summon x50 standard. Eat Taiyaki manually.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
@@ -5776,7 +6012,7 @@ if profile.monitor~=nil and S.setMonitoring then S.setMonitoring(profile.monitor
 if farm.recommended or farm.priority then
 farm.manualRaid=false
 F.killGameAutos("profile loaded")
-if not F.raidGateOpen() then F.leaveRaidForStory("profile loaded, gate closed") end
+if not F.raidGateOpen() then F.leaveRaidForStory("profile loaded, gate closed") F.leaveWaveForStory("profile loaded, Story First",true) end
 end
 F.refreshFarmStatus("profile loaded "..S.version)
 end
