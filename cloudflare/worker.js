@@ -594,6 +594,27 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   .collapse-arrow { color: var(--muted); font-size: 14px; margin-left: 8px; }
   .debug-note { color: #ffb35c; font-size: 12px; margin-top: 10px; }
 
+  /* Active Bots: compact status list leading the page. */
+  .bots-card { margin-bottom: 20px; }
+  .bots-title { font-size: 24px; font-weight: 800; }
+  .bot-list { display: flex; flex-direction: column; margin-top: 12px; }
+  .bot-row {
+    display: flex; align-items: center; gap: 12px; width: 100%;
+    background: none; border: none; border-top: 1px solid rgba(255,255,255,0.07);
+    color: inherit; cursor: pointer; text-align: left; font: inherit;
+    padding: 10px 6px; border-radius: 10px; transition: background 0.2s;
+  }
+  .bot-row:first-child { border-top: none; }
+  .bot-row:hover { background: rgba(255,255,255,0.045); }
+  .bot-name { font-weight: 750; font-size: 15px; word-break: break-word; flex: 1; min-width: 120px; }
+  .bot-meta { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+  .bot-row .badge { flex: none; }
+  @media (max-width: 640px) {
+    .bot-row { flex-wrap: wrap; }
+    .bot-meta { justify-content: flex-start; }
+  }
+  section.flash { outline: 2px solid rgba(232, 179, 75, 0.75); outline-offset: 3px; }
+
   /* Compact layout (default): small inline cards, many columns, short page. */
   body.compact .grid { grid-template-columns: 1fr; gap: 14px; }
   body.compact .card { padding: 16px 18px; border-radius: 16px; }
@@ -624,7 +645,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <header>
   <div class="eyebrow">Anime Pixel Legends</div>
   <h1>Stock Monitor</h1>
-  <p class="sub">Secret heroes and Gear first, then everything else. Press Refresh to pull the latest snapshots.</p>
+  <p class="sub">Active bots first, then Secret heroes and Gear. Press Refresh to pull the latest snapshots.</p>
 </header>
 
 <div class="toolbar">
@@ -647,6 +668,24 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   const IDLE_MS = 600000;
   const RARITY_ORDER = ["Divine", "Secret", "Mythic", "Legendary", "Epic", "Rare", "Common"];
   const CATEGORY_ORDER = ["Gear", "Heroes", "Pets", "Scrolls", "Ingredients", "Items", "Currencies", "Other"];
+  // Owner only wants bag, pets, and items. Materials stay out of the
+  // dashboard entirely; the Lua reader still sends them, so this is
+  // reversible by removing a name from this set.
+  const HIDDEN_CATEGORIES = new Set(["ingredients", "scrolls"]);
+  function visibleItems(account) {
+    return (account.items || []).filter((i) => {
+      if (HIDDEN_CATEGORIES.has(String(i.category || "").toLowerCase())) return false;
+      // Owned collection heroes stay hidden; only bag heroes show.
+      // Bag heroes arrive as Secret/Divine stacks or Limited, owned
+      // collection entries carry no rarity (newer Lua tags them too).
+      if (i.raw && i.raw.source === "owned") return false;
+      if (String(i.category || "").toLowerCase() === "heroes") {
+        const rarity = String(i.rarity || "").toLowerCase();
+        return i.limited === true || rarity === "secret" || rarity === "divine";
+      }
+      return true;
+    });
+  }
   let accounts = [];
   let lastReceivedByAccount = {};
   let query = "";
@@ -784,7 +823,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   function combinedTotals() {
     const byName = new Map();
     for (const account of accounts) {
-      for (const item of account.items || []) {
+      for (const item of visibleItems(account)) {
         const key = item.name.toLowerCase();
         const existing = byName.get(key);
         if (existing) {
@@ -815,10 +854,28 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     return Object.entries(totals);
   }
 
+  function accountCounts(account) {
+    const allItems = visibleItems(account);
+    return {
+      total: allItems.reduce((sum, i) => sum + (Number(i.count) || 0), 0),
+      secret: allItems
+        .filter((i) => ["secret", "divine"].includes(String(i.rarity || "").toLowerCase()) || i.limited === true)
+        .reduce((sum, i) => sum + (Number(i.count) || 0), 0),
+      gear: allItems
+        .filter((i) => String(i.category || "").toLowerCase() === "gear")
+        .reduce((sum, i) => sum + (Number(i.count) || 0), 0),
+    };
+  }
+
+  function presenceRank(receivedAt) {
+    const key = presence(receivedAt).key;
+    return key === "live" ? 0 : key === "idle" ? 1 : 2;
+  }
+
   function render() {
     const main = document.getElementById("main");
     const totalItems = accounts.reduce(
-      (sum, a) => sum + (a.items || []).reduce((s, i) => s + (Number(i.count) || 0), 0),
+      (sum, a) => sum + visibleItems(a).reduce((s, i) => s + (Number(i.count) || 0), 0),
       0
     );
     const lastSync = accounts.reduce((m, a) => Math.max(m, a.receivedAt || 0), 0);
@@ -849,6 +906,38 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     );
     let html = "";
     let anyVisible = totalsItems.length > 0;
+
+    // Active Bots lead the page: who is running right now, freshest first.
+    const bots = [...accounts].sort(
+      (a, b) => presenceRank(a.receivedAt) - presenceRank(b.receivedAt) ||
+        (b.receivedAt || 0) - (a.receivedAt || 0)
+    );
+    const onlineCount = bots.filter((a) => presence(a.receivedAt).key === "live").length;
+    html += '<section class="card bots-card">';
+    html += '<div class="totals-head"><div>';
+    html += '<div class="bots-title">Active Bots</div>';
+    html += '<div class="totals-sub">' + fmt(onlineCount) + " online of " +
+      fmt(accounts.length) + (accounts.length === 1 ? " account" : " accounts") +
+      ". Tap a bot to jump to its stock.</div>";
+    html += "</div></div>";
+    html += '<div class="bot-list">';
+    for (const account of bots) {
+      const pres = presence(account.receivedAt);
+      const counts = accountCounts(account);
+      html += '<button class="bot-row" type="button" data-bot-account="' +
+        escapeHtml(account.account) + '">';
+      html += '<span class="badge ' + pres.key + '" data-presence="' + account.receivedAt +
+        '"><span class="dot"></span>' + pres.label + "</span>";
+      html += '<span class="bot-name">' + escapeHtml(account.account) + "</span>";
+      html += '<span class="bot-meta">';
+      html += '<span class="summary-chip"><b>' + fmt(counts.secret) + "</b> Secret</span>";
+      html += '<span class="summary-chip"><b>' + fmt(counts.gear) + "</b> Gear</span>";
+      html += '<span class="summary-chip"><b>' + fmt(counts.total) + "</b> items</span>";
+      html += '<span class="summary-chip">last sync <b data-updated="' + account.receivedAt + '">' +
+        relativeTime(account.receivedAt) + "</b></span>";
+      html += "</span></button>";
+    }
+    html += "</div></section>";
     if (secretItems.length > 0 || !q) {
       const secretTotal = secretItems.reduce((s, i) => s + i.count, 0);
       html += '<section class="card secret-card">';
@@ -867,54 +956,24 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       }
       html += "</section>";
     }
-    if (totalsItems.length > 0 || !q) {
-      const grandTotal = totalsItems.reduce((s, i) => s + i.count, 0);
-      html += '<section class="card totals-card">';
-      html += '<div class="totals-head"><div>';
-      html += '<div class="totals-title">All accounts total</div>';
-      html += '<div class="totals-sub">Summed across ' + fmt(accounts.length) +
-        (accounts.length === 1 ? " account" : " accounts") + ", " +
-        fmt(grandTotal) + " items in total.</div>";
-      html += "</div></div>";
-      if (totalsCurrencies.length > 0) {
-        html += '<div class="currencies">';
-        for (const [name, value] of totalsCurrencies) {
-          html += '<div class="currency"><b>' + fmt(value) + "</b><span>" +
-            escapeHtml(name) + "</span></div>";
-        }
-        html += "</div>";
-      }
-      if (totalsItems.length === 0) {
-        html += '<p class="no-items">No items reported yet.</p>';
-      } else {
-        html += '<div class="items totals-items">';
-        for (const item of totalsItems) html += itemCard(item);
-        html += "</div>";
-      }
-      html += "</section>";
-    }
-
     html += '<div class="grid">';
 
     for (const account of accounts) {
-      const items = (account.items || []).filter((i) => matchesQuery(i, q));
+      const items = visibleItems(account).filter((i) => matchesQuery(i, q));
       if (q && items.length === 0) continue;
       anyVisible = true;
 
       const isFresh = lastReceivedByAccount[account.account] === account.receivedAt &&
         account.receivedAt > (render.previousFetchAt || 0);
       const pres = presence(account.receivedAt);
-      const allItems = account.items || [];
-      const totalCount = allItems.reduce((sum, i) => sum + (Number(i.count) || 0), 0);
-      const secretCount = allItems
-        .filter((i) => ["secret", "divine"].includes(String(i.rarity || "").toLowerCase()) || i.limited === true)
-        .reduce((sum, i) => sum + (Number(i.count) || 0), 0);
-      const gearCount = allItems
-        .filter((i) => String(i.category || "").toLowerCase() === "gear")
-        .reduce((sum, i) => sum + (Number(i.count) || 0), 0);
+      const counts = accountCounts(account);
+      const totalCount = counts.total;
+      const secretCount = counts.secret;
+      const gearCount = counts.gear;
       const isCollapsed = !q && collapsed.has(account.account);
 
-      html += '<section class="card' + (isFresh ? " fresh" : "") + '">';
+      html += '<section class="card' + (isFresh ? " fresh" : "") +
+        '" data-account-section="' + escapeHtml(account.account) + '">';
       html += '<button class="account-toggle" type="button" data-toggle-account="' +
         escapeHtml(account.account) + '" aria-expanded="' + String(!isCollapsed) + '">';
       html += '<div class="card-head"><div>';
@@ -978,6 +1037,35 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     }
     html += "</div>";
 
+    // All-accounts total sits at the very bottom, below per-account stock.
+    if (totalsItems.length > 0 || !q) {
+      const grandTotal = totalsItems.reduce((s, i) => s + i.count, 0);
+      html += '<section class="card totals-card">';
+      html += '<div class="totals-head"><div>';
+      html += '<div class="totals-title">All accounts total</div>';
+      html += '<div class="totals-sub">Summed across ' + fmt(accounts.length) +
+        (accounts.length === 1 ? " account" : " accounts") + ", " +
+        fmt(grandTotal) + " items in total.</div>";
+      html += "</div></div>";
+      if (totalsCurrencies.length > 0) {
+        html += '<div class="currencies">';
+        for (const [name, value] of totalsCurrencies) {
+          html += '<div class="currency"><b>' + fmt(value) + "</b><span>" +
+            escapeHtml(name) + "</span></div>";
+        }
+        html += "</div>";
+      }
+      if (totalsItems.length === 0) {
+        html += '<p class="no-items">No items reported yet.</p>';
+      } else {
+        html += '<div class="items totals-items">';
+        for (const item of totalsItems) html += itemCard(item);
+        html += "</div>";
+      }
+      html += "</section>";
+    }
+
+
     if (!anyVisible) {
       html = '<div class="empty"><h2>No matches</h2><p>No item matches your search. ' +
         "Try a shorter name, a rarity like Mythic, or a category like Pets.</p></div>";
@@ -1038,6 +1126,28 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   applyLayout();
 
   document.getElementById("main").addEventListener("click", (e) => {
+    const bot = e.target.closest("[data-bot-account]");
+    if (bot) {
+      const name = bot.getAttribute("data-bot-account");
+      if (collapsed.delete(name)) {
+        localStorage.setItem("stockCollapsed", JSON.stringify([...collapsed]));
+      }
+      // A search may hide the account section; clear it so the jump lands.
+      if (query && !document.querySelector(
+        '[data-account-section="' + CSS.escape(name) + '"]')) {
+        query = "";
+        document.getElementById("search").value = "";
+      }
+      render();
+      const target = document.querySelector(
+        '[data-account-section="' + CSS.escape(name) + '"]');
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        target.classList.add("flash");
+        setTimeout(() => target.classList.remove("flash"), 1600);
+      }
+      return;
+    }
     const btn = e.target.closest("[data-toggle-account]");
     if (!btn) return;
     const name = btn.getAttribute("data-toggle-account");

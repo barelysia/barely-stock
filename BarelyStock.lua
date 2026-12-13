@@ -496,6 +496,7 @@ local function readInventory()
 					category = "Heroes",
 					icon = heroIcon,
 					iconAlt = heroIconAlt,
+					raw = { source = "owned" },
 				})
 			end
 		end
