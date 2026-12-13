@@ -1452,8 +1452,51 @@ local farm = {
 	gemFloor = 0,
 	bannerIndex = 1,
 	summonPulls = 0,
+	priority = false,
+	storyPlan = "Progress",
+	storyDiffMode = "Highest Unlocked",
+	storyChapter = 0,
+	storyStageSel = 0,
+	elemRush = false,
+	elemUseKeys = false,
+	elemBoss = nil,
+	elemBossIndex = 1,
+	bossRush = false,
+	rushBoss = nil,
+	rushBossIndex = 1,
+	rushBankAfter = 0,
+	rushStarts = 0,
+	worldBoss = false,
+	guildBoss = false,
+	secretBoss = false,
+	specials = false,
+	gearAbilities = false,
+	battleSpeed = "Game Setting",
+	chapterRun = false,
+	runChapter = 1,
+	runDiff = 1,
+	runLimit = 0,
+	chapterRuns = 0,
+	waveFarm = false,
+	waveResetAfter = 50,
+	arena = false,
+	arenaPower = 100,
+	arenaLimit = 20,
+	restAfterLosses = 3,
+	restDuration = 60,
+	retryDefeat = false,
+	useRevive = false,
+	keepRevives = 0,
+	modeTeamMode = "Story",
+	modeTeamSlot = 0,
+	raidRotate = false,
+	raidPowerDiff = false,
+	losses = 0,
+	restUntil = 0,
 }
-local farmLoops = { claim = false, hatch = false, afk = false, raid = false, summon = false, bestHeroes = false, bestPet = false, bestGear = false, level80 = false, dupe5 = false, gear5 = false }
+local farmLoops = { claim = false, hatch = false, afk = false, raid = false, summon = false, bestHeroes = false, bestPet = false, bestGear = false, level80 = false, dupe5 = false, gear5 = false, priority = false, elemRush = false, bossRush = false, worldBoss = false, guildBoss = false, secretBoss = false, specials = false, gearAbilities = false, chapterRun = false, waveFarm = false, arena = false, recovery = false }
+local farmUiRefs = {}
+local rankedHeroes, teamSize
 local farmLastRaidAttempt = 0
 
 local cardStatus = {}
@@ -1489,6 +1532,17 @@ local function farmSummary()
 	if farm.level80 then table.insert(parts, "Level 80") end
 	if farm.dupe5 then table.insert(parts, "Dupe +5") end
 	if farm.gear5 then table.insert(parts, "Gear +5") end
+	if farm.priority then table.insert(parts, "Priority") end
+	if farm.elemRush then table.insert(parts, "Elem Rush") end
+	if farm.bossRush then table.insert(parts, "Boss Rush") end
+	if farm.worldBoss then table.insert(parts, "World Boss") end
+	if farm.guildBoss then table.insert(parts, "Guild Boss") end
+	if farm.secretBoss then table.insert(parts, "Secret Boss") end
+	if farm.specials then table.insert(parts, "Specials") end
+	if farm.gearAbilities then table.insert(parts, "Gear Abilities") end
+	if farm.chapterRun then table.insert(parts, "Chapter Run") end
+	if farm.waveFarm then table.insert(parts, "Wave Farm") end
+	if farm.arena then table.insert(parts, "Arena") end
 	if #parts == 0 then
 		return "idle"
 	end
@@ -1531,6 +1585,51 @@ local function refreshFarmStatus(action)
 		if farm.dupe5 then table.insert(parts, "Dupe +5") end
 		if farm.gear5 then table.insert(parts, "Gear +5") end
 		cardStatus.upgrades.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+	end
+	if cardStatus.priority then
+		cardStatus.priority.Text = farm.priority and "First ready mode wins" or "Off"
+	end
+	if cardStatus.elem then
+		cardStatus.elem.Text = farm.elemRush and "On" or "Off"
+	end
+	if cardStatus.rush then
+		cardStatus.rush.Text = farm.bossRush
+			and ("On, " .. farm.rushStarts .. " starts") or "Off"
+	end
+	if cardStatus.bosses then
+		local parts = {}
+		if farm.worldBoss then table.insert(parts, "World") end
+		if farm.guildBoss then table.insert(parts, "Guild") end
+		if farm.secretBoss then table.insert(parts, "Secret") end
+		cardStatus.bosses.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+	end
+	if cardStatus.battle then
+		local parts = {}
+		if farm.specials then table.insert(parts, "Specials") end
+		if farm.gearAbilities then table.insert(parts, "Gear Abilities") end
+		cardStatus.battle.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+	end
+	if cardStatus.chapter then
+		cardStatus.chapter.Text = farm.chapterRun
+			and ("On, " .. farm.chapterRuns .. " runs") or "Off"
+	end
+	if cardStatus.wave then
+		cardStatus.wave.Text = farm.waveFarm and "On" or "Off"
+	end
+	if cardStatus.arena then
+		cardStatus.arena.Text = farm.arena and "Arena closed, waiting" or "Off"
+	end
+	if cardStatus.recovery then
+		local parts = {}
+		if farm.retryDefeat then table.insert(parts, "Retry") end
+		if farm.useRevive then table.insert(parts, "Revive Tokens") end
+		cardStatus.recovery.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+	end
+	if cardStatus.rotation then
+		local parts = {}
+		if farm.raidRotate then table.insert(parts, "Rotate") end
+		if farm.raidPowerDiff then table.insert(parts, "Power Diff") end
+		cardStatus.rotation.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
 	if cardStatus.session then
 		local parts = {}
@@ -1730,6 +1829,33 @@ local function inRaidNow()
 end
 
 local function startRaidOnce()
+	if farm.raidRotate then
+		local list = raidBossList()
+		farm.raidBossIndex = farm.raidBossIndex % #list + 1
+		farm.raidBoss = list[farm.raidBossIndex]
+		if farmUiRefs.raidBossButton then
+			farmUiRefs.raidBossButton.Text = "   " .. farm.raidBoss
+		end
+	end
+	if farm.raidPowerDiff then
+		local data = getData()
+		local ranked = rankedHeroes(data)
+		local power = 0
+		for i = 1, math.min(teamSize(data), #ranked) do
+			power = power + (ranked[i].power or 0)
+		end
+		if power >= 20000 then
+			farm.raidDiff = 3
+		elseif power >= 5000 then
+			farm.raidDiff = 2
+		else
+			farm.raidDiff = 1
+		end
+		if farmUiRefs.raidDiffButton then
+			local names = { "NORMAL", "NIGHTMARE", "ABYSS" }
+			farmUiRefs.raidDiffButton.Text = "   " .. names[farm.raidDiff]
+		end
+	end
 	farmLastRaidAttempt = os.clock()
 	local okCreate, createResult = invokeRemote("Raid", "create", farm.raidDiff, farm.raidBoss)
 	refreshFarmStatus("raid create " .. farm.raidBoss .. " diff " .. farm.raidDiff
@@ -1759,6 +1885,8 @@ local function startRaidLoop()
 			end
 			if inRaid then
 				refreshFarmStatus("raid in progress")
+			elseif farm.priority then
+				-- Coordinator triggers raid starts in priority order.
 			elseif sinceAttempt >= minGap then
 				startRaidOnce()
 			end
@@ -1956,7 +2084,7 @@ local function heroStars(data, heroId)
 	return 0
 end
 
-local function rankedHeroes(data)
+rankedHeroes = function(data)
 	local ranked = {}
 	if not data or type(data.owned) ~= "table" then
 		return ranked
@@ -1996,7 +2124,7 @@ local function rankedHeroes(data)
 	return ranked
 end
 
-local function teamSize(data)
+teamSize = function(data)
 	local size = nil
 	pcall(function()
 		local Defs = requireModule("Shared.Defs")
@@ -2624,6 +2752,579 @@ local function startGear5Loop()
 end
 
 
+
+-- Soraness-style farm modes. All default off, spending modes are
+-- manual-only and never enabled by Auto All. Every invoke is pcall
+-- guarded with randomized intervals and rejection backoff.
+local function setCardStatus(key, text)
+	if cardStatus[key] then
+		cardStatus[key].Text = text
+	end
+end
+
+local function fireEvent(name, ...)
+	local remote = getRemote(name)
+	if not remote then
+		return false, name .. " remote missing"
+	end
+	local args = { ... }
+	local argCount = select("#", ...)
+	local ok, err = pcall(function()
+		remote:FireServer(table.unpack(args, 1, argCount))
+	end)
+	return ok, err
+end
+
+local function resting()
+	return os.clock() < (farm.restUntil or 0)
+end
+
+local function collectKeys(mod, depth, out, seen)
+	if type(mod) ~= "table" or depth > 2 then
+		return
+	end
+	for key, value in pairs(mod) do
+		if type(value) == "table" then
+			local id = value.id or value.key
+			if type(id) == "string" and not seen[id] then
+				seen[id] = true
+				table.insert(out, id)
+			elseif type(key) == "string" and (value.name or value.hp or value.power) and not seen[key] then
+				seen[key] = true
+				table.insert(out, key)
+			else
+				collectKeys(value, depth + 1, out, seen)
+			end
+		end
+	end
+end
+
+local function moduleKeyList(path, fallback)
+	local out, seen = {}, {}
+	local mod = requireModule(path)
+	if mod then
+		collectKeys(mod, 1, out, seen)
+	end
+	table.sort(out)
+	if #out == 0 then
+		return fallback
+	end
+	return out
+end
+
+local function perChapter()
+	local value = 5
+	pcall(function()
+		local Story = requireModule("Shared.Story")
+		if Story and type(Story.PerChapter) == "number" and Story.PerChapter > 0 then
+			value = Story.PerChapter
+		end
+	end)
+	return value
+end
+
+local function storyCap()
+	local cap = 65
+	pcall(function()
+		local Story = requireModule("Shared.Story")
+		if Story and type(Story.Count) == "number" and Story.Count > 0 then
+			cap = Story.Count
+		end
+	end)
+	return cap
+end
+
+local function storyDiffResolved(data)
+	if farm.storyDiffMode ~= "Highest Unlocked" then
+		return tonumber(farm.storyDiffMode) or farm.diff or 1
+	end
+	local function anyStars(tbl)
+		if type(tbl) ~= "table" then
+			return false
+		end
+		for _, value in pairs(tbl) do
+			if (tonumber(value) or 0) > 0 then
+				return true
+			end
+		end
+		return false
+	end
+	if data and anyStars(data.storyAbyss) then
+		return 4
+	end
+	if data and anyStars(data.storyNight) then
+		return 3
+	end
+	if data and anyStars(data.storyHard) then
+		return 2
+	end
+	return 1
+end
+
+local function storyTargetStage(data)
+	local cap = storyCap()
+	if farm.storyChapter > 0 and farm.storyStageSel > 0 then
+		return math.min(cap, (farm.storyChapter - 1) * perChapter() + farm.storyStageSel)
+	end
+	local stars = {}
+	if data and type(data.story) == "table" then
+		for key, value in pairs(data.story) do
+			local num = tonumber(key)
+			if num then
+				stars[num] = tonumber(value) or 0
+			end
+		end
+	end
+	if farm.storyPlan == "Three-Star" then
+		for stage = 1, cap do
+			if (stars[stage] or 0) < 3 then
+				return stage
+			end
+		end
+		return cap
+	end
+	if farm.storyPlan == "Repeat" then
+		local highest = 1
+		for stage = 1, cap do
+			if (stars[stage] or 0) > 0 then
+				highest = stage
+			end
+		end
+		return highest
+	end
+	for stage = 1, cap do
+		if (stars[stage] or 0) == 0 then
+			return stage
+		end
+	end
+	return cap
+end
+
+local function startStoryOnce()
+	local data = getData()
+	local stage = storyTargetStage(data)
+	local diff = storyDiffResolved(data)
+	local ok, result = invokeRemote("Story", "run", stage, diff)
+	if ok then
+		refreshFarmStatus("story run stage " .. stage .. " diff " .. diff
+			.. " (" .. farm.storyPlan .. ")")
+	else
+		refreshFarmStatus("story run failed: " .. shortResult(result))
+	end
+	return ok
+end
+
+local function startElemOnce()
+	local data = getData()
+	local keys = data and tonumber(data.elemKeys) or 0
+	if farm.elemUseKeys and keys <= 0 then
+		setCardStatus("elem", "No elemental keys, waiting")
+		refreshFarmStatus("elem rush waiting for keys")
+		return false
+	end
+	local list = moduleKeyList("Shared.ElemRush", {})
+	local key = farm.elemBoss or list[1]
+	local ok, result
+	if key then
+		ok, result = invokeRemote("Elem", "start", key)
+	else
+		ok, result = invokeRemote("Elem", "start")
+	end
+	local good, note = responseState(ok, result)
+	setCardStatus("elem", good and ("Started " .. tostring(key or "default"))
+		or ("Rejected: " .. note))
+	refreshFarmStatus("elem rush " .. (good and "started" or ("rejected: " .. note)))
+	return good
+end
+
+local function startBossRushOnce()
+	local list = moduleKeyList("Shared.BossRush", {})
+	local boss = farm.rushBoss or list[1]
+	local ok, result
+	if boss then
+		ok, result = invokeRemote("Rush", "start", boss)
+	else
+		ok, result = invokeRemote("Rush", "start")
+	end
+	local good, note = responseState(ok, result)
+	if good then
+		farm.rushStarts = farm.rushStarts + 1
+		if farm.rushBankAfter > 0 and farm.rushStarts >= farm.rushBankAfter then
+			invokeRemote("Rush", "leave")
+			farm.rushStarts = 0
+			setCardStatus("rush", "Banked after boss, left rush")
+			refreshFarmStatus("boss rush banked and left")
+			return good
+		end
+	end
+	setCardStatus("rush", good and ("Started " .. tostring(boss or "default")
+		.. ", " .. farm.rushStarts .. " starts") or ("Rejected: " .. note))
+	refreshFarmStatus("boss rush " .. (good and "started" or ("rejected: " .. note)))
+	return good
+end
+
+local function startWorldBossOnce()
+	local okView, view = invokeRemote("WorldBoss", "view")
+	if okView and type(view) == "table" then
+		local state = string.lower(tostring(view.state or view.status or ""))
+		if state == "defeated" or state == "gone" or state == "closed" or view.defeated == true then
+			setCardStatus("bosses", "World Boss " .. (state ~= "" and state or "unavailable") .. ", waiting")
+			refreshFarmStatus("world boss unavailable, waiting")
+			return false
+		end
+	end
+	local ok, result = invokeRemote("WorldBoss", "fight")
+	local good, note = responseState(ok, result)
+	setCardStatus("bosses", good and "World Boss fight joined" or ("World Boss rejected: " .. note))
+	refreshFarmStatus("world boss " .. (good and "joined" or ("rejected: " .. note)))
+	return good
+end
+
+local function startSecretOnce()
+	local ok, result = invokeRemote("Secret", "fight")
+	local good, note = responseState(ok, result)
+	setCardStatus("bosses", good and "Secret Boss fight joined" or ("Secret Boss rejected: " .. note))
+	refreshFarmStatus("secret boss " .. (good and "joined" or ("rejected: " .. note)))
+	return good
+end
+
+local guildRejects = 0
+local function startGuildOnce()
+	local data = getData()
+	if data and (data.guild == nil or data.guild == "" or data.guild == false) then
+		setCardStatus("bosses", "Guild Boss: no guild readable")
+		refreshFarmStatus("guild boss skipped, no guild")
+		return false
+	end
+	local attempts = { { n = 1 }, { "boss", n = 1 }, { 1, n = 1 } }
+	local lastNote = "rejected"
+	for _, attempt in ipairs(attempts) do
+		local ok, result
+		if attempt[1] == nil then
+			ok, result = invokeRemote("Guild", "start")
+		else
+			ok, result = invokeRemote("Guild", "start", attempt[1])
+		end
+		local good, note = responseState(ok, result)
+		if good then
+			guildRejects = 0
+			setCardStatus("bosses", "Guild Boss fight started")
+			refreshFarmStatus("guild boss started")
+			return true
+		end
+		lastNote = note
+		task.wait(1 + math.random())
+	end
+	guildRejects = guildRejects + 1
+	setCardStatus("bosses", "Guild Boss rejected (" .. guildRejects
+		.. "/3), start arg unverified: " .. lastNote)
+	refreshFarmStatus("guild boss rejected, arg unverified")
+	if guildRejects >= 3 then
+		farm.guildBoss = false
+		if farmUiRefs.guildToggle then
+			farmUiRefs.guildToggle.set(false)
+		end
+		refreshFarmStatus("guild boss auto off after 3 rejections")
+	end
+	return false
+end
+
+local function startChapterOnce()
+	if farm.runLimit > 0 and farm.chapterRuns >= farm.runLimit then
+		farm.chapterRun = false
+		if farmUiRefs.chapterToggle then
+			farmUiRefs.chapterToggle.set(false)
+		end
+		setCardStatus("chapter", "Run limit reached, " .. farm.chapterRuns .. " runs")
+		refreshFarmStatus("chapter speedrun limit reached")
+		return false
+	end
+	local stage = (farm.runChapter - 1) * perChapter() + 1
+	local ok, result = invokeRemote("Story", "run", stage, farm.runDiff)
+	local good, note = responseState(ok, result)
+	if good then
+		farm.chapterRuns = farm.chapterRuns + 1
+	end
+	setCardStatus("chapter", good and ("Chapter " .. farm.runChapter
+		.. " run " .. farm.chapterRuns) or ("Rejected: " .. note))
+	refreshFarmStatus("chapter speedrun " .. (good and ("run " .. farm.chapterRuns)
+		or ("rejected: " .. note)))
+	return good
+end
+
+-- Generic mode loop: individual toggles run standalone, but yield to
+-- the priority coordinator while it is enabled.
+local function startModeLoop(flag, minWait, maxWait, action)
+	if farmLoops[flag] then
+		return
+	end
+	farmLoops[flag] = true
+	task.spawn(function()
+		while alive and farm[flag] do
+			if not farm.priority and not resting() then
+				pcall(action)
+			end
+			if not waitWhile(math.random(minWait, maxWait), flag) then
+				break
+			end
+		end
+		farmLoops[flag] = false
+	end)
+end
+
+local priorityModes = {
+	{ flag = "worldBoss", label = "World Boss", cooldown = 240, action = function() startWorldBossOnce() end },
+	{ flag = "guildBoss", label = "Guild Boss", cooldown = 300, action = function() startGuildOnce() end },
+	{ flag = "elemRush", label = "Elemental Rush", cooldown = 180, action = function() startElemOnce() end },
+	{ flag = "bossRush", label = "Boss Rush", cooldown = 180, action = function() startBossRushOnce() end },
+	{ flag = "raid", label = "Raid", cooldown = 120, action = function()
+		local readable, inRaid = inRaidNow()
+		if not inRaid then
+			startRaidOnce()
+		end
+	end },
+	{ flag = "arena", label = "Arena", cooldown = 600, action = function()
+		setCardStatus("arena", "Arena closed, waiting")
+	end },
+	{ flag = "chapterRun", label = "Chapter Speedrun", cooldown = 150, action = function() startChapterOnce() end },
+	{ flag = "storyPriority", label = "Story", cooldown = 150, action = function() startStoryOnce() end },
+}
+local priorityLast = {}
+
+local function startPriorityLoop()
+	if farmLoops.priority then
+		return
+	end
+	farmLoops.priority = true
+	task.spawn(function()
+		while alive and farm.priority do
+			if resting() then
+				setCardStatus("priority", "Resting after losses")
+			else
+				local picked = nil
+				for _, mode in ipairs(priorityModes) do
+					local enabled = farm[mode.flag]
+					if mode.flag == "storyPriority" then
+						enabled = farm.storyMode ~= false
+					end
+					local last = priorityLast[mode.flag] or 0
+					if enabled and os.clock() - last >= mode.cooldown then
+						picked = mode
+						break
+					end
+				end
+				if picked then
+					priorityLast[picked.flag] = os.clock()
+					setCardStatus("priority", "Running " .. picked.label)
+					refreshFarmStatus("priority: " .. picked.label)
+					pcall(picked.action)
+				else
+					setCardStatus("priority", "Waiting for a ready mode")
+				end
+			end
+			if not waitWhile(math.random(20, 40), "priority") then
+				break
+			end
+		end
+		farmLoops.priority = false
+	end)
+end
+
+local function startSpecialsLoop()
+	if farmLoops.specials then
+		return
+	end
+	farmLoops.specials = true
+	task.spawn(function()
+		while alive and farm.specials do
+			local data = getData()
+			if data and type(data.team) == "table" then
+				for _, heroId in ipairs(data.team) do
+					if not alive or not farm.specials then
+						break
+					end
+					fireEvent("Special", heroId)
+					task.wait(0.6 + math.random() * 0.8)
+				end
+			end
+			if not waitWhile(math.random(4, 8), "specials") then
+				break
+			end
+		end
+		farmLoops.specials = false
+	end)
+end
+
+local function startGearAbilitiesLoop()
+	if farmLoops.gearAbilities then
+		return
+	end
+	farmLoops.gearAbilities = true
+	task.spawn(function()
+		while alive and farm.gearAbilities do
+			local data = getData()
+			local entries = gearEntries(data)
+			local equipped = equippedGearIds(data, entries)
+			local fired = 0
+			for _, entry in ipairs(entries) do
+				if equipped[entry.id] then
+					local slot = gearSlot(entry)
+					if slot ~= nil then
+						fireEvent("GearAbility", entry.id, slot)
+						fired = fired + 1
+						task.wait(0.6 + math.random() * 0.8)
+					end
+				end
+			end
+			if fired == 0 then
+				setCardStatus("battle", "Gear abilities: no equipped gear readable")
+			end
+			if not waitWhile(math.random(6, 12), "gearAbilities") then
+				break
+			end
+		end
+		farmLoops.gearAbilities = false
+	end)
+end
+
+local function startWaveLoop()
+	if farmLoops.waveFarm then
+		return
+	end
+	farmLoops.waveFarm = true
+	task.spawn(function()
+		while alive and farm.waveFarm do
+			fireSetting("opt", { "waveReset", farm.waveResetAfter })
+			local data = getData()
+			local wave = data and tonumber(data.wave) or nil
+			setCardStatus("wave", "Wave " .. tostring(wave or "?")
+				.. ", reset after " .. farm.waveResetAfter)
+			if not waitWhile(math.random(20, 40), "waveFarm") then
+				break
+			end
+		end
+		farmLoops.waveFarm = false
+	end)
+end
+
+local function startArenaLoop()
+	if farmLoops.arena then
+		return
+	end
+	farmLoops.arena = true
+	task.spawn(function()
+		while alive and farm.arena do
+			local ok, result = invokeRemote("Arena", "view")
+			local good, note = responseState(ok, result)
+			if good then
+				setCardStatus("arena", "Arena state readable: " .. note
+					.. ". Auto fight waits for opponents.")
+			else
+				setCardStatus("arena", "Arena closed, waiting")
+			end
+			refreshFarmStatus("arena closed, waiting")
+			if not waitWhile(math.random(180, 300), "arena") then
+				break
+			end
+		end
+		farmLoops.arena = false
+	end)
+end
+
+local function revivePromptVisible()
+	local found = false
+	pcall(function()
+		local gui = LocalPlayer:FindFirstChildOfClass("PlayerGui")
+		if not gui then
+			return
+		end
+		for _, obj in ipairs(gui:GetDescendants()) do
+			if obj:IsA("GuiObject") and obj.Visible
+				and string.find(string.lower(obj.Name), "revive", 1, true) then
+				found = true
+				break
+			end
+		end
+	end)
+	return found
+end
+
+local function startRecoveryLoop()
+	if farmLoops.recovery then
+		return
+	end
+	farmLoops.recovery = true
+	task.spawn(function()
+		local wasVisible = false
+		while alive and (farm.retryDefeat or farm.useRevive) do
+			local visible = revivePromptVisible()
+			if visible and not wasVisible then
+				farm.losses = farm.losses + 1
+				local data = getData()
+				local tokens = data and tonumber(data.reviveTokens) or 0
+				if farm.useRevive and tokens > farm.keepRevives then
+					local ok, result = invokeRemote("Revive", "token")
+					local good, note = responseState(ok, result)
+					setCardStatus("recovery", good and "Revive token used, "
+						.. (tokens - 1) .. " left" or ("Revive rejected: " .. note))
+					refreshFarmStatus("recovery revive token")
+				elseif farm.retryDefeat then
+					local ok, result = invokeRemote("Revive", "again")
+					local good, note = responseState(ok, result)
+					setCardStatus("recovery", good and "Retrying after defeat"
+						or ("Retry rejected: " .. note))
+					refreshFarmStatus("recovery retry")
+				end
+				if farm.restAfterLosses > 0 and farm.losses >= farm.restAfterLosses then
+					farm.restUntil = os.clock() + farm.restDuration
+					farm.losses = 0
+					setCardStatus("recovery", "Resting " .. farm.restDuration .. "s after losses")
+					refreshFarmStatus("recovery resting")
+				end
+			elseif not visible then
+				setCardStatus("recovery", "Watching for defeat prompt, losses "
+					.. farm.losses)
+			end
+			wasVisible = visible
+			task.wait(3 + math.random() * 3)
+		end
+		farmLoops.recovery = false
+	end)
+end
+
+local function applyModeTeam()
+	local data = getData()
+	if farm.modeTeamSlot == 0 then
+		setCardStatus("modeTeams", "Current team kept for " .. farm.modeTeamMode)
+		refreshFarmStatus("mode team current")
+		return
+	end
+	local team = nil
+	if data and type(data.teams) == "table" then
+		local saved = data.teams[farm.modeTeamSlot] or data.teams[tostring(farm.modeTeamSlot)]
+		if type(saved) == "table" then
+			if type(saved[1]) == "string" then
+				team = saved
+			elseif type(saved.team) == "table" then
+				team = saved.team
+			elseif type(saved.heroes) == "table" then
+				team = saved.heroes
+			end
+		end
+	end
+	if not team or #team == 0 then
+		setCardStatus("modeTeams", "Saved team " .. farm.modeTeamSlot
+			.. " structure unreadable, not applied")
+		refreshFarmStatus("mode team unreadable")
+		return
+	end
+	local ok, err = fireEvent("SetTeam", team)
+	setCardStatus("modeTeams", ok and ("Applied team " .. farm.modeTeamSlot
+		.. " for " .. farm.modeTeamMode) or ("SetTeam failed: " .. tostring(err):sub(1, 50)))
+	refreshFarmStatus("mode team applied")
+end
+
+
 -- Farm cards, two columns in the reference style. Left: Story, Raid,
 -- Summon, Rewards. Right: Equip Best, Upgrades, Session. Master is in
 -- the left column above. Every control keeps its original handler.
@@ -2652,14 +3353,17 @@ local function applyStoryMode(mode, fire)
 end
 
 -- Story card.
-local storyCard = card(farmLeft, UDim2.new(1, 0, 0, 292), UDim2.new(0, 0, 0, 0))
-storyCard.LayoutOrder = 2
+local storyCard = card(farmLeft, UDim2.new(1, 0, 0, 504), UDim2.new(0, 0, 0, 0))
+storyCard.LayoutOrder = 3
 cardHeader(storyCard, "Story")
 cardStatus.story = statusBlock(storyCard, 56)
 storyModeButton = field(storyCard, "Auto Story", "Off", 112)
-local diffButton = field(storyCard, "Difficulty", "Diff 1", 178)
-local startStoryButton = button(storyCard, "Start Story (next stage)",
-	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 238))
+local storyPlanButton = field(storyCard, "Plan", "Progress", 178)
+local diffButton = field(storyCard, "Difficulty", "Highest Unlocked", 244)
+local storyChapterButton = field(storyCard, "Chapter", "Auto", 310)
+local storyStageButton = field(storyCard, "Stage", "Auto", 376)
+local startStoryButton = button(storyCard, "Start Story",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 446))
 
 connect(storyModeButton.MouseButton1Click, function()
 	if farm.storyMode == false then
@@ -2671,47 +3375,56 @@ connect(storyModeButton.MouseButton1Click, function()
 	end
 end)
 
+connect(storyPlanButton.MouseButton1Click, function()
+	local plans = { "Progress", "Repeat", "Three-Star" }
+	local index = 1
+	for i, value in ipairs(plans) do
+		if value == farm.storyPlan then
+			index = i
+		end
+	end
+	farm.storyPlan = plans[index % #plans + 1]
+	storyPlanButton.Text = "   " .. farm.storyPlan
+	if farm.storyPlan == "Repeat" and farm.storyMode == true then
+		applyStoryMode("repeat", true)
+	elseif farm.storyPlan ~= "Repeat" and farm.storyMode == "repeat" then
+		applyStoryMode(true, true)
+	end
+	refreshFarmStatus("story plan " .. farm.storyPlan)
+end)
+
 connect(diffButton.MouseButton1Click, function()
-	farm.diff = farm.diff % 4 + 1
-	diffButton.Text = "   Diff " .. farm.diff
+	local modes = { "Highest Unlocked", "1", "2", "3", "4" }
+	local index = 1
+	for i, value in ipairs(modes) do
+		if value == farm.storyDiffMode then
+			index = i
+		end
+	end
+	farm.storyDiffMode = modes[index % #modes + 1]
+	farm.diff = tonumber(farm.storyDiffMode) or farm.diff
+	diffButton.Text = "   " .. farm.storyDiffMode
+end)
+
+connect(storyChapterButton.MouseButton1Click, function()
+	farm.storyChapter = (farm.storyChapter + 1) % 14
+	storyChapterButton.Text = "   "
+		.. (farm.storyChapter == 0 and "Auto" or tostring(farm.storyChapter))
+end)
+
+connect(storyStageButton.MouseButton1Click, function()
+	farm.storyStageSel = (farm.storyStageSel + 1) % 6
+	storyStageButton.Text = "   "
+		.. (farm.storyStageSel == 0 and "Auto" or tostring(farm.storyStageSel))
 end)
 
 connect(startStoryButton.MouseButton1Click, function()
-	task.spawn(function()
-		local data = getData()
-		local stage = 1
-		if data and type(data.story) == "table" then
-			local highest = 0
-			for key, value in pairs(data.story) do
-				local num = tonumber(key)
-				if num and value and value ~= 0 and num > highest then
-					highest = num
-				end
-			end
-			stage = highest + 1
-		end
-		local cap = 65
-		pcall(function()
-			local Story = require(ReplicatedStorage.Shared.Story)
-			if type(Story.Count) == "number" and Story.Count > 0 then
-				cap = Story.Count
-			end
-		end)
-		if stage > cap then
-			stage = cap
-		end
-		local ok, result = invokeRemote("Story", "start", stage, farm.diff)
-		if ok then
-			refreshFarmStatus("story start stage " .. stage .. " diff " .. farm.diff)
-		else
-			refreshFarmStatus("story start failed: " .. tostring(result):sub(1, 60))
-		end
-	end)
+	task.spawn(startStoryOnce)
 end)
 
 -- Raid card.
 local raidCard = card(farmLeft, UDim2.new(1, 0, 0, 344), UDim2.new(0, 0, 0, 0))
-raidCard.LayoutOrder = 3
+raidCard.LayoutOrder = 4
 cardHeader(raidCard, "Raid")
 cardStatus.raid = statusBlock(raidCard, 56)
 toggleRowLabel(raidCard, "Auto Raid", 112)
@@ -2730,6 +3443,8 @@ raidToggle = toggle(raidCard, UDim2.new(1, -18, 0, 130), false,
 	end)
 local raidBossButton = field(raidCard, "Boss", "raid_gun", 156)
 local raidDiffButton = field(raidCard, "Difficulty", "NORMAL", 222)
+farmUiRefs.raidBossButton = raidBossButton
+farmUiRefs.raidDiffButton = raidDiffButton
 local startRaidButton = button(raidCard, "Start Raid",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 288))
 
@@ -2754,7 +3469,7 @@ end)
 
 -- Summon card.
 local summonCard = card(farmLeft, UDim2.new(1, 0, 0, 330), UDim2.new(0, 0, 0, 0))
-summonCard.LayoutOrder = 4
+summonCard.LayoutOrder = 7
 cardHeader(summonCard, "Summon")
 cardStatus.summon = statusBlock(summonCard, 56)
 toggleRowLabel(summonCard, "Auto Summon x50", 112)
@@ -2790,7 +3505,7 @@ end)
 
 -- Rewards card.
 local rewardsCard = card(farmLeft, UDim2.new(1, 0, 0, 282), UDim2.new(0, 0, 0, 0))
-rewardsCard.LayoutOrder = 5
+rewardsCard.LayoutOrder = 8
 cardHeader(rewardsCard, "Rewards")
 cardStatus.rewards = statusBlock(rewardsCard, 56)
 toggleRowLabel(rewardsCard, "Auto Claim", 112)
@@ -2824,7 +3539,7 @@ end)
 
 -- Equip Best card.
 local equipCard = card(farmRight, UDim2.new(1, 0, 0, 452), UDim2.new(0, 0, 0, 0))
-equipCard.LayoutOrder = 1
+equipCard.LayoutOrder = 9
 cardHeader(equipCard, "Equip Best")
 cardStatus.equip = statusBlock(equipCard, 56)
 toggleRowLabel(equipCard, "Auto Best Heroes", 112)
@@ -2880,7 +3595,7 @@ end)
 
 -- Upgrades card.
 local upgradesCard = card(farmRight, UDim2.new(1, 0, 0, 306), UDim2.new(0, 0, 0, 0))
-upgradesCard.LayoutOrder = 2
+upgradesCard.LayoutOrder = 10
 cardHeader(upgradesCard, "Upgrades")
 cardStatus.upgrades = statusBlock(upgradesCard, 56)
 toggleRowLabel(upgradesCard, "Auto Level 80 Heroes", 112)
@@ -2914,7 +3629,7 @@ note(upgradesCard, "Consumes scrolls, duplicates, or gear materials. Manual-only
 
 -- Session card.
 local sessionCard = card(farmRight, UDim2.new(1, 0, 0, 218), UDim2.new(0, 0, 0, 0))
-sessionCard.LayoutOrder = 3
+sessionCard.LayoutOrder = 11
 cardHeader(sessionCard, "Session")
 cardStatus.session = statusBlock(sessionCard, 56)
 toggleRowLabel(sessionCard, "Auto Battle", 112)
@@ -2937,6 +3652,306 @@ afkToggle = toggle(sessionCard, UDim2.new(1, -18, 0, 174), false,
 		end
 		refreshFarmStatus()
 	end)
+
+
+-- Soraness-style mode cards.
+local function cycleField(parent, caption, values, y, onPick)
+	local index = 1
+	local btn = field(parent, caption, values[1], y)
+	connect(btn.MouseButton1Click, function()
+		index = index % #values + 1
+		btn.Text = "   " .. values[index]
+		if onPick then
+			onPick(values[index], index)
+		end
+	end)
+	return btn
+end
+
+local priorityCard = card(farmLeft, UDim2.new(1, 0, 0, 226), UDim2.new(0, 0, 0, 0))
+priorityCard.LayoutOrder = 2
+cardHeader(priorityCard, "Mode Priority")
+cardStatus.priority = statusBlock(priorityCard, 56)
+toggleRowLabel(priorityCard, "First Ready Mode Wins", 112)
+local priorityToggle = toggle(priorityCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.priority = state
+		if state then
+			startPriorityLoop()
+		end
+		refreshFarmStatus()
+	end)
+note(priorityCard, "Order: World Boss, Guild Boss, Elemental Rush, Boss Rush, Raid, Arena, Chapter Speedrun, Story. Enabled modes run one at a time in this order.", 156, 58)
+
+local elemCard = card(farmLeft, UDim2.new(1, 0, 0, 282), UDim2.new(0, 0, 0, 0))
+elemCard.LayoutOrder = 5
+cardHeader(elemCard, "Elemental Rush")
+cardStatus.elem = statusBlock(elemCard, 56)
+toggleRowLabel(elemCard, "Auto Elemental Rush", 112)
+local elemToggle = toggle(elemCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.elemRush = state
+		if state then
+			startModeLoop("elemRush", 90, 180, startElemOnce)
+		end
+		refreshFarmStatus()
+	end)
+local elemBossButton = field(elemCard, "Boss", "None", 156)
+connect(elemBossButton.MouseButton1Click, function()
+	local list = moduleKeyList("Shared.ElemRush", { "None" })
+	farm.elemBossIndex = farm.elemBossIndex % #list + 1
+	local picked = list[farm.elemBossIndex]
+	farm.elemBoss = picked ~= "None" and picked or nil
+	elemBossButton.Text = "   " .. picked
+end)
+toggleRowLabel(elemCard, "Use Elemental Keys", 226)
+local elemKeysToggle = toggle(elemCard, UDim2.new(1, -18, 0, 244), false,
+	function(state)
+		farm.elemUseKeys = state
+		refreshFarmStatus()
+	end)
+
+local rushCard = card(farmLeft, UDim2.new(1, 0, 0, 292), UDim2.new(0, 0, 0, 0))
+rushCard.LayoutOrder = 6
+cardHeader(rushCard, "Boss Rush")
+cardStatus.rush = statusBlock(rushCard, 56)
+toggleRowLabel(rushCard, "Auto Boss Rush", 112)
+local rushToggle = toggle(rushCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.bossRush = state
+		fireSetting("opt", { "rushAuto", state })
+		if state then
+			startModeLoop("bossRush", 90, 180, startBossRushOnce)
+		end
+		refreshFarmStatus()
+	end)
+local rushBossButton = field(rushCard, "Boss", "None", 156)
+connect(rushBossButton.MouseButton1Click, function()
+	local list = moduleKeyList("Shared.BossRush", { "None" })
+	farm.rushBossIndex = farm.rushBossIndex % #list + 1
+	local picked = list[farm.rushBossIndex]
+	farm.rushBoss = picked ~= "None" and picked or nil
+	rushBossButton.Text = "   " .. picked
+end)
+cycleField(rushCard, "Bank After Boss (0 = never)", { "0", "1", "3", "5" }, 222,
+	function(value)
+		farm.rushBankAfter = tonumber(value) or 0
+		farm.rushStarts = 0
+	end)
+
+local bossesCard = card(farmRight, UDim2.new(1, 0, 0, 252), UDim2.new(0, 0, 0, 0))
+bossesCard.LayoutOrder = 1
+cardHeader(bossesCard, "Scheduled and Secret Bosses")
+cardStatus.bosses = statusBlock(bossesCard, 56)
+toggleRowLabel(bossesCard, "Auto World Boss", 112)
+local worldBossToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.worldBoss = state
+		if state then
+			startModeLoop("worldBoss", 60, 180, startWorldBossOnce)
+		end
+		refreshFarmStatus()
+	end)
+toggleRowLabel(bossesCard, "Auto Guild Boss", 156)
+local guildToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 174), false,
+	function(state)
+		farm.guildBoss = state
+		guildRejects = 0
+		if state then
+			startModeLoop("guildBoss", 60, 180, startGuildOnce)
+		end
+		refreshFarmStatus()
+	end)
+farmUiRefs.guildToggle = guildToggle
+toggleRowLabel(bossesCard, "Auto Secret Boss", 200)
+local secretToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 218), false,
+	function(state)
+		farm.secretBoss = state
+		if state then
+			startModeLoop("secretBoss", 60, 180, startSecretOnce)
+		end
+		refreshFarmStatus()
+	end)
+
+local battleCard = card(farmRight, UDim2.new(1, 0, 0, 270), UDim2.new(0, 0, 0, 0))
+battleCard.LayoutOrder = 2
+cardHeader(battleCard, "Battle Controls")
+cardStatus.battle = statusBlock(battleCard, 56)
+toggleRowLabel(battleCard, "Auto Specials", 112)
+local specialsToggle = toggle(battleCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.specials = state
+		if state then
+			startSpecialsLoop()
+		end
+		refreshFarmStatus()
+	end)
+toggleRowLabel(battleCard, "Auto Gear Abilities", 156)
+local gearAbilitiesToggle = toggle(battleCard, UDim2.new(1, -18, 0, 174), false,
+	function(state)
+		farm.gearAbilities = state
+		if state then
+			startGearAbilitiesLoop()
+		end
+		refreshFarmStatus()
+	end)
+cycleField(battleCard, "Battle Speed", { "Game Setting", "1", "2", "3" }, 200,
+	function(value)
+		farm.battleSpeed = value
+		if value ~= "Game Setting" then
+			local ok, err = fireSetting("speed", tonumber(value))
+			if not ok then
+				refreshFarmStatus("battle speed failed: " .. tostring(err):sub(1, 50))
+			else
+				refreshFarmStatus("battle speed " .. value)
+			end
+		end
+	end)
+
+local chapterCard = card(farmRight, UDim2.new(1, 0, 0, 358), UDim2.new(0, 0, 0, 0))
+chapterCard.LayoutOrder = 3
+cardHeader(chapterCard, "Chapter Speedruns")
+cardStatus.chapter = statusBlock(chapterCard, 56)
+toggleRowLabel(chapterCard, "Auto Chapter Speedruns", 112)
+local chapterToggle = toggle(chapterCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.chapterRun = state
+		if state then
+			farm.chapterRuns = 0
+			startModeLoop("chapterRun", 60, 120, startChapterOnce)
+		end
+		refreshFarmStatus()
+	end)
+farmUiRefs.chapterToggle = chapterToggle
+cycleField(chapterCard, "Run Chapter",
+	{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13" }, 156,
+	function(value)
+		farm.runChapter = tonumber(value) or 1
+	end)
+cycleField(chapterCard, "Run Difficulty", { "1", "2", "3", "4" }, 222,
+	function(value)
+		farm.runDiff = tonumber(value) or 1
+	end)
+cycleField(chapterCard, "Run Limit (0 = endless)", { "0", "5", "10", "20" }, 288,
+	function(value)
+		farm.runLimit = tonumber(value) or 0
+	end)
+
+local waveCard = card(farmRight, UDim2.new(1, 0, 0, 226), UDim2.new(0, 0, 0, 0))
+waveCard.LayoutOrder = 4
+cardHeader(waveCard, "Wave Farming")
+cardStatus.wave = statusBlock(waveCard, 56)
+toggleRowLabel(waveCard, "Wave Reset Farm", 112)
+local waveToggle = toggle(waveCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.waveFarm = state
+		if state then
+			startWaveLoop()
+		else
+			fireSetting("opt", { "waveReset", 0 })
+		end
+		refreshFarmStatus()
+	end)
+cycleField(waveCard, "Reset After Wave", { "50", "10", "25", "100" }, 156,
+	function(value)
+		farm.waveResetAfter = tonumber(value) or 50
+	end)
+
+local arenaCard = card(farmRight, UDim2.new(1, 0, 0, 336), UDim2.new(0, 0, 0, 0))
+arenaCard.LayoutOrder = 5
+cardHeader(arenaCard, "Arena")
+cardStatus.arena = statusBlock(arenaCard, 56)
+toggleRowLabel(arenaCard, "Auto Arena", 112)
+local arenaToggle = toggle(arenaCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.arena = state
+		if state then
+			startArenaLoop()
+		end
+		refreshFarmStatus()
+	end)
+cycleField(arenaCard, "Opponent Power (%)", { "100", "50", "75", "125", "150" }, 156,
+	function(value)
+		farm.arenaPower = tonumber(value) or 100
+	end)
+cycleField(arenaCard, "Session Fight Limit", { "20", "5", "10", "50" }, 222,
+	function(value)
+		farm.arenaLimit = tonumber(value) or 20
+	end)
+note(arenaCard, "Arena is currently closed by the game. This automation waits and rechecks every few minutes.", 288, 36)
+
+local recoveryCard = card(farmRight, UDim2.new(1, 0, 0, 402), UDim2.new(0, 0, 0, 0))
+recoveryCard.LayoutOrder = 6
+cardHeader(recoveryCard, "Recovery")
+cardStatus.recovery = statusBlock(recoveryCard, 56)
+toggleRowLabel(recoveryCard, "Auto Retry On Defeat", 112)
+local retryToggle = toggle(recoveryCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.retryDefeat = state
+		if state then
+			startRecoveryLoop()
+		end
+		refreshFarmStatus()
+	end)
+toggleRowLabel(recoveryCard, "Use Revive Tokens", 156)
+local reviveToggle = toggle(recoveryCard, UDim2.new(1, -18, 0, 174), false,
+	function(state)
+		farm.useRevive = state
+		if state then
+			startRecoveryLoop()
+		end
+		refreshFarmStatus()
+	end)
+cycleField(recoveryCard, "Keep Revives", { "0", "5", "10" }, 200,
+	function(value)
+		farm.keepRevives = tonumber(value) or 0
+	end)
+cycleField(recoveryCard, "Rest After Losses (0 = off)", { "3", "0", "5" }, 266,
+	function(value)
+		farm.restAfterLosses = tonumber(value) or 0
+	end)
+cycleField(recoveryCard, "Rest Duration (seconds)", { "60", "30", "120" }, 332,
+	function(value)
+		farm.restDuration = tonumber(value) or 60
+	end)
+
+local modeTeamsCard = card(farmRight, UDim2.new(1, 0, 0, 304), UDim2.new(0, 0, 0, 0))
+modeTeamsCard.LayoutOrder = 7
+cardHeader(modeTeamsCard, "Mode Teams")
+cardStatus.modeTeams = statusBlock(modeTeamsCard, 56)
+cycleField(modeTeamsCard, "Mode",
+	{ "Story", "Raid", "Boss Rush", "Elemental Rush", "World Boss", "Arena" }, 112,
+	function(value)
+		farm.modeTeamMode = value
+	end)
+cycleField(modeTeamsCard, "Saved Team", { "Current", "1", "2", "3", "4" }, 178,
+	function(value)
+		farm.modeTeamSlot = value == "Current" and 0 or (tonumber(value) or 0)
+	end)
+local applyTeamButton = button(modeTeamsCard, "Apply Team",
+	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 248))
+connect(applyTeamButton.MouseButton1Click, function()
+	task.spawn(applyModeTeam)
+end)
+
+local rotationCard = card(farmRight, UDim2.new(1, 0, 0, 248), UDim2.new(0, 0, 0, 0))
+rotationCard.LayoutOrder = 8
+cardHeader(rotationCard, "Raid Rotation")
+cardStatus.rotation = statusBlock(rotationCard, 56)
+toggleRowLabel(rotationCard, "Rotate Selected Raid Bosses", 112)
+local rotateToggle = toggle(rotationCard, UDim2.new(1, -18, 0, 130), false,
+	function(state)
+		farm.raidRotate = state
+		refreshFarmStatus()
+	end)
+toggleRowLabel(rotationCard, "Choose Difficulty by Team Power", 156)
+local powerDiffToggle = toggle(rotationCard, UDim2.new(1, -18, 0, 174), false,
+	function(state)
+		farm.raidPowerDiff = state
+		refreshFarmStatus()
+	end)
+note(rotationCard, "Rotation cycles the Raid boss each start. Power difficulty picks NORMAL, NIGHTMARE, or ABYSS from team power.", 200, 40)
+
 
 local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 134), false,
 	function(state)
@@ -3006,6 +4021,41 @@ connect(farmStopButton.MouseButton1Click, function()
 	if dupe5Toggle then dupe5Toggle.set(false) end
 	farm.gear5 = false
 	if gear5Toggle then gear5Toggle.set(false) end
+	farm.priority = false
+	priorityToggle.set(false)
+	farm.elemRush = false
+	elemToggle.set(false)
+	farm.elemUseKeys = false
+	elemKeysToggle.set(false)
+	farm.bossRush = false
+	rushToggle.set(false)
+	fireSetting("opt", { "rushAuto", false })
+	farm.worldBoss = false
+	worldBossToggle.set(false)
+	farm.guildBoss = false
+	guildToggle.set(false)
+	farm.secretBoss = false
+	secretToggle.set(false)
+	farm.specials = false
+	specialsToggle.set(false)
+	farm.gearAbilities = false
+	gearAbilitiesToggle.set(false)
+	farm.chapterRun = false
+	chapterToggle.set(false)
+	farm.waveFarm = false
+	waveToggle.set(false)
+	fireSetting("opt", { "waveReset", 0 })
+	farm.arena = false
+	arenaToggle.set(false)
+	farm.retryDefeat = false
+	retryToggle.set(false)
+	farm.useRevive = false
+	reviveToggle.set(false)
+	farm.raidRotate = false
+	rotateToggle.set(false)
+	farm.raidPowerDiff = false
+	powerDiffToggle.set(false)
+	farm.restUntil = 0
 	refreshFarmStatus("Stop All")
 end)
 
