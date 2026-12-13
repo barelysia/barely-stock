@@ -2,13 +2,17 @@
 -- Thin modular bootstrapper (avoids Luau chunk local/register limits on Delta).
 -- Placeholders appear EXACTLY ONCE each for Worker key-gated injection.
 
-pcall(function()
-    game:GetService("StarterGui"):SetCore("SendNotification", {
-        Title = "Barely Stock v2",
-        Text = "Loading modular GUI...",
-        Duration = 3,
-    })
-end)
+local function notify(title, text, dur)
+    pcall(function()
+        game:GetService("StarterGui"):SetCore("SendNotification", {
+            Title = title,
+            Text = tostring(text),
+            Duration = dur or 6,
+        })
+    end)
+end
+
+notify("Barely Stock v2", "Loading modular GUI...", 3)
 
 repeat task.wait() until game:IsLoaded()
 
@@ -50,7 +54,12 @@ end
 cfg.State.stockUrl = STOCK_URL
 cfg.State.stockToken = STOCK_TOKEN
 
-local app = UI.createApp(cfg)
+local okApp, app = pcall(UI.createApp, cfg)
+if not okApp or not app then
+    notify("BSv2 UI Error", tostring(app), 15)
+    warn("[BarelyStockV2] UI.createApp error: " .. tostring(app))
+    return
+end
 
 -- Home Tab
 local home = app.addTab("Home")
@@ -89,4 +98,8 @@ app.addButton(stCard, "Stop All Toggles", function()
     app.refreshStatus()
 end, true)
 
-app.selectTab("Home")
+local okSel, errSel = pcall(app.selectTab, "Home")
+if not okSel then
+    notify("BSv2 Tab Error", tostring(errSel), 15)
+end
+notify("Barely Stock v2", "Loaded! Parent: " .. tostring(app.gui and app.gui.Parent and app.gui.Parent.Name), 5)

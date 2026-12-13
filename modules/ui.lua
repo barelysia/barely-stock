@@ -77,15 +77,34 @@ function U.createApp(cfg)
     local old = U.findGui(guiName)
     if old then pcall(function() old:Destroy() end) end
 
-    local parentGui
-    pcall(function() parentGui = gethui and gethui() end)
-    if not parentGui then parentGui = game:GetService("CoreGui") end
-
-    local sg = make("ScreenGui", {
-        Name = guiName,
-        ResetOnSpawn = false,
-        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-    }, parentGui)
+    local sg = nil
+    local candidates = {}
+    local okH, hui = pcall(function() return gethui and gethui() end)
+    if okH and hui then table.insert(candidates, hui) end
+    local okC, cg = pcall(function() return game:GetService("CoreGui") end)
+    if okC and cg then table.insert(candidates, cg) end
+    local lpLocal = Players.LocalPlayer
+    if lpLocal then
+        local pg = lpLocal:FindFirstChildOfClass("PlayerGui") or lpLocal:WaitForChild("PlayerGui", 5)
+        if pg then table.insert(candidates, pg) end
+    end
+    for _, par in ipairs(candidates) do
+        local okSg, created = pcall(function()
+            return make("ScreenGui", {
+                Name = guiName,
+                ResetOnSpawn = false,
+                ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+                IgnoreGuiInset = true,
+            }, par)
+        end)
+        if okSg and created then
+            sg = created
+            break
+        end
+    end
+    if not sg then
+        error("Could not create ScreenGui in gethui, CoreGui, or PlayerGui")
+    end
 
     -- Active dropdown popup layer (click outside closes)
     local popupOverlay = make("TextButton", {
@@ -379,8 +398,10 @@ function U.createApp(cfg)
         corner(knob, 8)
 
         local function paint(val)
-            TweenService:Create(pill, TweenInfo.new(0.14), { BackgroundColor3 = val and T.accent or T.pillOff }):Play()
-            TweenService:Create(knob, TweenInfo.new(0.14), { Position = val and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8) }):Play()
+            pcall(function()
+                TweenService:Create(pill, TweenInfo.new(0.14), { BackgroundColor3 = val and T.accent or T.pillOff }):Play()
+                TweenService:Create(knob, TweenInfo.new(0.14), { Position = val and UDim2.new(1, -19, 0.5, -8) or UDim2.new(0, 3, 0.5, -8) }):Play()
+            end)
         end
 
         pill.MouseButton1Click:Connect(function()
@@ -413,7 +434,7 @@ function U.createApp(cfg)
             BackgroundColor3 = isDanger and Color3.fromRGB(76, 26, 36) or T.accentSoft,
             Text = label,
             TextColor3 = isDanger and T.bad or T.text,
-            Font = Enum.Font.GothamSemibold,
+            Font = Enum.Font.GothamMedium,
             TextSize = 12,
             ZIndex = 13,
         }, card)
