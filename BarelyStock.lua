@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-storygate"
+S.version="v2026.12.14-storyauto"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -2080,6 +2080,27 @@ a:FireServer(c,b)
 end)
 return e,d
 end
+function F.storyAutoDesired(data)
+if not farm.recommended then return nil end
+local ready=true
+if F.recPhase then
+local ok,_,_,_,_,r=pcall(F.recPhase,data or S.getData())
+if ok then ready=r end
+end
+if ready then return false end
+local a=F.adapt and F.adapt() or nil
+if a and a.farmStage then return "repeat" end
+return true
+end
+function F.applyRecStoryAuto(reason)
+local desired=F.storyAutoDesired(S.getData())
+if desired==nil then return nil end
+F.fireSetting("storyAuto",desired)
+farm.storyMode=desired
+if UI.storyModeButton then UI.storyModeButton.Text=desired==true and "   Next" or desired=="repeat" and "   Repeat" or "   Off" end
+farm.storyAutoNote=desired and ("story auto next 5s ON ("..(desired=="repeat" and "repeat farm stage" or "next stage")..")") or "story auto OFF (raid phase)"
+return desired
+end
 function F.killGameAutos(reason)
 local data=S.getData()
 local killed={}
@@ -2088,8 +2109,13 @@ if not manualOK then
 F.fireSetting("raidAuto",false)
 if data and data.raidAuto==true then table.insert(killed,"raidAuto") end
 end
+if farm.recommended then
+local desired=F.applyRecStoryAuto(reason)
+if desired==false and data and (data.storyAuto==true or data.storyAuto=="repeat") then table.insert(killed,"storyAuto") end
+elseif farm.storyMode==false then
 F.fireSetting("storyAuto",false)
 if data and (data.storyAuto==true or data.storyAuto=="repeat") then table.insert(killed,"storyAuto") end
+end
 if #killed>0 then
 farm.gameAutoKillNote="killed game "..table.concat(killed,"+").." ("..tostring(reason or "guard")..")"
 F.refreshFarmStatus(farm.gameAutoKillNote)
@@ -2988,6 +3014,16 @@ a.reason=a.reason..", harder target retry unlocked"
 end
 end
 a.pending=nil
+if pending.mode=="Story" and farm.recommended and F.storyAutoDesired(data) then
+local _,_,_,_,finished=F.storyProgress(data)
+if not finished then
+local stage,diff=F.adaptStoryTarget(data)
+F.adaptBegin("Story",stage,diff,data)
+a.pending.autoNext=true
+a.reason=a.reason..", game story auto next 5s, tracking stage "..stage
+F.applyRecStoryAuto("story win, auto next")
+end
+end
 farm.recActivity=F.adaptStatusText(data)
 F.refreshFarmStatus("adaptive win: "..a.reason)
 if F.recommendedStatus then F.recommendedStatus() end
@@ -3041,6 +3077,8 @@ local elapsed=os.clock()-pending.at
 if pending.mode=="Story" then
 local stars=F.storyStarsAt(data,pending.target,pending.diff)
 if stars>pending.stars then
+F.adaptWin(pending,data)
+elseif pending.autoNext and pending.stars>=3 and elapsed>25 and F.waveModeState(data) then
 F.adaptWin(pending,data)
 elseif elapsed>180 then
 F.adaptDeath(pending,data,"no story progress in 180s, not strong enough")
@@ -5687,7 +5725,7 @@ nextStep="raid loop, summon x50 at 5000 gems"
 else
 nextStep="raid easy to hard, 3 wins scale up, death scales down"
 end
-UI.cardStatus.recommended.Text=S.version.." "..phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | Taiyaki manual +10% gems"..(farm.gameAutoKillNote~="" and " | "..farm.gameAutoKillNote or "")
+UI.cardStatus.recommended.Text=S.version.." "..phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | Taiyaki manual +10% gems"..(farm.storyAutoNote and farm.storyAutoNote~="" and " | "..farm.storyAutoNote or "")..(farm.gameAutoKillNote~="" and " | "..farm.gameAutoKillNote or "")
 end
 function F.gemsReady(data)
 return data and (tonumber(data.gems) or 0)>=5000
@@ -5721,7 +5759,7 @@ F.fireSetting("auto",state)
 farm.storyPlan="Progress"
 farm.storyMode=state and true or false
 if UI.storyModeButton then UI.storyModeButton.Text=state and "   Next" or "   Off" end
-F.fireSetting("storyAuto",false)
+if state then F.applyRecStoryAuto("Recommended on") else F.fireSetting("storyAuto",false) farm.storyAutoNote="" end
 farm.raid=state
 if UI.raidToggle then UI.raidToggle.set(state) end
 F.fireSetting("raidAuto",false)
@@ -5805,7 +5843,8 @@ if not inRaid then farm.leftRaidForStory=false end
 if os.clock()-(farm.lastAutoKillCheck or 0)>=10 then
 farm.lastAutoKillCheck=os.clock()
 local gateNow=F.raidGateOpen()
-if data and (data.raidAuto==true or data.storyAuto==true or data.storyAuto=="repeat") then
+local desiredAuto=F.storyAutoDesired(data)
+if data and (data.raidAuto==true or data.storyAuto~=desiredAuto) then
 F.killGameAutos("Recommended guard")
 end
 if not gateNow and inRaid then F.leaveRaidForStory("guard, gate closed") end
@@ -5842,7 +5881,7 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story from Infinity hub easy to hard. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests are manual-only, preset does not roll crests, but a pending crest prompt is auto-resolved so it never blocks Story. Eat Taiyaki manually.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story from Infinity hub easy to hard, game story auto next-stage ON in Phase 1 so next stage starts in 5s, off in raid phase. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests are manual-only, preset does not roll crests, but a pending crest prompt is auto-resolved so it never blocks Story. Eat Taiyaki manually.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
@@ -5855,7 +5894,7 @@ UI.raidToggle.set(a)
 if a then
 F.startRaidLoop()
 end
-if farm.recommended then F.killGameAutos("Auto All under Recommended") else F.fireSetting("raidAuto",a) end
+if farm.recommended then F.killGameAutos("Auto All under Recommended") F.applyRecStoryAuto("Auto All under Recommended") else F.fireSetting("raidAuto",a) end
 farm.claim=a
 UI.claimToggle.set(a)
 if a then
