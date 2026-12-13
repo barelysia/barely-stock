@@ -3049,120 +3049,147 @@ return
 end
 F.farmLoops.level80=true
 task.spawn(function()
-local g=0
-local f={}
+local blocked={}
+local batchCap={}
+local function scrollCounts(data)
+local sc=type(data.scrolls)=="table"and data.scrolls or{}
+return tonumber(sc.s)or 0,tonumber(sc.m)or 0,tonumber(sc.l)or 0
+end
+local function orderedTeam(data)
+local deck=F.teamHeroIds(data)
+local out,used={},{}
+local function add(id) if id and not used[id] then used[id]=true table.insert(out,id) end end
+for _,id in ipairs(deck) do if F.heroRole(id)=="dps" then add(id) break end end
+for _,role in ipairs({"support","healer"}) do
+for _,id in ipairs(deck) do if F.heroRole(id)==role then add(id) end end
+end
+for _,id in ipairs(deck) do add(id) end
+return out,used
+end
+local function xpNeed(fromLv,target)
+local need=nil
+pcall(function()
+local bal=F.requireModule("Shared.Balance")
+if bal and type(bal.XpToNext)=="function" then
+local total=0
+for lv=fromLv,target-1 do
+local ok,v=pcall(bal.XpToNext,lv)
+if not ok or type(v)~="number" or v<=0 then total=nil break end
+total=total+v
+end
+need=total
+end
+end)
+return need
+end
+local function scrollXp(id)
+local xp=nil
+pcall(function()
+local bal=F.requireModule("Shared.Balance")
+local def=bal and type(bal.ScrollById)=="table" and bal.ScrollById[id] or nil
+xp=def and tonumber(def.xp) or nil
+end)
+return xp
+end
 while S.alive and farm.level80 do
-local k=S.getData()
-if not k then
-F.setUpgradeStatus("level 80 auto on, waiting for data")
+local data=S.getData()
+if not data then
+F.setUpgradeStatus("level 60/80 auto on, waiting for data")
 if not F.waitWhile(10,"level80")then break end
 else
-local p=F.teamHeroIds(k)
-local c=nil
-local h=0
-for _,a in ipairs(p)do
-if F.heroLevel(k,a)<80 then
-h=h+1
-if not f[a]and not c then
-c=a
+local team,inTeam=orderedTeam(data)
+local queue={}
+for _,id in ipairs(team) do table.insert(queue,{id=id,team=true}) end
+for _,h in ipairs(F.rankedHeroes(data)) do
+if not inTeam[h.id] then table.insert(queue,{id=h.id,team=false}) end
+end
+local target=nil
+local teamLeft=0
+for _,q in ipairs(queue) do
+if F.heroLevel(data,q.id)<80 then
+if q.team then teamLeft=teamLeft+1 end
+if not target and not blocked[q.id] then
+if q.team or teamLeft==0 then target=q end
 end
 end
 end
-if h==0 then
-F.setUpgradeStatus("level 80 done for team, auto stays on")
-if not F.waitWhile(60,"level80")then break end
-elseif not c then
-F.setUpgradeStatus("level 80 waiting, awaken rejected for remaining heroes")
-f={}
+local sN,mN,lN=scrollCounts(data)
+if not target then
+farm.levelActivity=nil
+if teamLeft==0 and sN+mN+lN==0 then
+F.setUpgradeStatus("team all level 80, no scrolls left, auto stays on")
+elseif teamLeft==0 then
+F.setUpgradeStatus("all heroes level 80 or blocked, scrolls left s/m/l "..sN.."/"..mN.."/"..lN)
+else
+F.setUpgradeStatus("level 60/80 waiting, remaining team heroes blocked, retrying soon")
+end
+blocked={}
 if not F.waitWhile(60,"level80")then break end
 else
-local i=F.heroLevel(k,c)
-local o=type(k.evo)=="table"
-and k.evo[c]==true
-if i>=60 and not o then
-F.setUpgradeStatus("awakening "..c.." at level "..i)
-local l,d=F.invokeRemote("Evolve",c)
-local e,j=F.responseState(l,d)
+local id=target.id
+local lv=F.heroLevel(data,id)
+local _,heroName=F.heroRole(id)
+local awakened=type(data.evo)=="table"and data.evo[id]==true
+if lv>=60 and not awakened then
+farm.levelActivity="awakening "..heroName.." at lv"..lv..", then scrolls to 80"
+F.setUpgradeStatus("awakening "..heroName.." at level "..lv.."/60, then scrolls to 80")
+local ok,res=F.invokeRemote("Evolve",id)
+local _,msg=F.responseState(ok,res)
 task.wait(1)
-local b=S.getData()
-local a=b and type(b.evo)=="table"
-and b.evo[c]==true
-if a then
-g=0
-F.setUpgradeStatus(c.." awakened, leveling to 80")
+local after=S.getData()
+if after and type(after.evo)=="table"and after.evo[id]==true then
+F.setUpgradeStatus(heroName.." awakened at lv"..lv..", spending scrolls to 80")
 else
-f[c]=true
-F.setUpgradeStatus("awaken "..c.." rejected: "
-..(e and"not awakened yet"or j))
+blocked[id]=true
+F.setUpgradeStatus("awaken "..heroName.." rejected: "..msg..", moving to next hero")
 end
-if not F.waitWhile(math.random(2,5),"level80")then break end
+if not F.waitWhile(math.random(1,3),"level80")then break end
+elseif sN+mN+lN<=0 then
+farm.levelActivity=nil
+F.setUpgradeStatus("level 60/80 auto on, no XP scrolls left, rechecking (team first when scrolls drop)")
+if not F.waitWhile(45,"level80")then break end
 else
-local n=type(k.scrolls)=="table"and k.scrolls or{}
-local e=nil
-for _,a in ipairs({"l","m","s"})do
-if(tonumber(n[a])or 0)>0 then
-e=a
+local goal=(lv<60 and not awakened)and 60 or 80
+local need=xpNeed(lv,goal)
+local counts={s=sN,m=mN,l=lN}
+local pick,batch=nil,nil
+for _,sid in ipairs({"s","m","l"}) do
+if counts[sid]>0 then
+pick=sid
+local xp=scrollXp(sid)
+if need and xp and xp>0 then
+batch=math.ceil(need/xp)
+else
+batch=25
+end
+batch=math.max(1,math.min(batch,counts[sid],200,batchCap[id..sid]or 200))
 break
 end
 end
-if not e then
-F.setUpgradeStatus("level 80 auto on, no scrolls left, rechecking")
-if not F.waitWhile(60,"level80")then break end
-else
-local l=5
-pcall(function()
-local d=F.requireModule("Shared.Balance")
-local m=d and type(d.ScrollById)=="table"
-and d.ScrollById[e]
-and tonumber(d.ScrollById[e].xp)or nil
-local j=nil
-if d and type(d.XpToNext)=="function"then
-local q,a=pcall(d.XpToNext,i)
-if q and type(a)=="number"then
-j=a
-else
-local r,b=pcall(d.XpToNext,c,i)
-if r and type(b)=="number"then
-j=b
-end
-end
-end
-if m and m>0 and j and j>0 then
-l=math.ceil(j/m)
-end
-end)
-l=math.max(1,math.min(l,
-tonumber(n[e])or 1,50))
-local r,d=F.invokeRemote("Level","scroll",
-c,e,l)
-local j,m=F.responseState(r,d)
+local before={s=sN,m=mN,l=lN}
+farm.levelActivity="leveling "..(target.team and"team "or"")..heroName.." lv"..lv.." to "..goal.." with XP scrolls"
+local ok,res=F.invokeRemote("Level","scroll",id,pick,batch)
+local okState,msg=F.responseState(ok,res)
 task.wait(1)
-local a=S.getData()
-local b=a and F.heroLevel(a,c)or i
-local q=a and type(a.scrolls)=="table"
-and tostring(a.scrolls.s or 0).."/"
-..tostring(a.scrolls.m or 0).."/"
-..tostring(a.scrolls.l or 0)or"?"
-if j and b>i then
-g=0
-F.setUpgradeStatus("level "..c.." "..i
-.." to "..b.."/80, scrolls s/m/l "..q)
+local after=S.getData()or data
+local newLv=F.heroLevel(after,id)
+local aS,aM,aL=scrollCounts(after)
+local used=(before.s-aS)+(before.m-aM)+(before.l-aL)
+if used>0 or newLv>lv then
+batchCap[id..pick]=nil
+F.setUpgradeStatus("level "..heroName.." "..lv.." to "..newLv.."/"..goal..", used "..used.." scroll "..string.upper(pick)..", left s/m/l "..aS.."/"..aM.."/"..aL)
 else
-g=g+1
-F.setUpgradeStatus("level "..c.." failed ("
-..g.."/3): "..m)
-if g>=3 then
-g=0
-F.setUpgradeStatus("level 80 pausing after errors, auto stays on")
-if not F.waitWhile(60,"level80")then break end
+local cap=math.max(1,math.floor(batch/2))
+batchCap[id..pick]=cap
+F.setUpgradeStatus("level "..heroName.." scroll rejected ("..msg.."), retrying smaller batch "..cap)
+if batch<=1 then blocked[id]=true end
 end
-end
-if not F.waitWhile(math.random(2,5),"level80")then break end
+if not F.waitWhile(math.random(1,2),"level80")then break end
 end
 end
 end
 end
-end
+farm.levelActivity=nil
 F.farmLoops.level80=false
 end)
 end
@@ -4359,7 +4386,7 @@ UI.upgradesCard=S.card(UI.farmRight,UDim2.new(1,0,0,306),UDim2.new(0,0,0,0))
 UI.upgradesCard.LayoutOrder=10
 S.cardHeader(UI.upgradesCard,"Upgrades")
 UI.cardStatus.upgrades=S.statusBlock(UI.upgradesCard,56)
-S.toggleRowLabel(UI.upgradesCard,"Auto Level 80 Heroes",112)
+S.toggleRowLabel(UI.upgradesCard,"Auto Level 60/80, Spend All Scrolls",112)
 UI.level80Toggle=S.toggle(UI.upgradesCard,UDim2.new(1,-18,0,130),false,
 function(a)
 farm.level80=a
@@ -4392,7 +4419,7 @@ else
 F.setUpgradeStatus("gear +5 auto off")
 end
 end)
-S.note(UI.upgradesCard,"Level 80 awakens heroes at 60, then levels to 80. Consumes scrolls, duplicates, or gear materials. Manual-only, never enabled by Auto All.",246,42)
+S.note(UI.upgradesCard,"Spends ALL XP scrolls, no reserve. Team deck first: carry, support, healer, slot 4, each to 60, awaken, then 80. Other heroes by power after team is 80.",246,42)
 UI.crestsCard=S.card(UI.farmRight,UDim2.new(1,0,0,330),UDim2.new(0,0,0,0))
 UI.crestsCard.LayoutOrder=11
 S.cardHeader(UI.crestsCard,"Crests")
@@ -4798,7 +4825,7 @@ farm.recSettled=(farm.recLastWins or 0)>0
 farm.recBackoffUntil=0
 farm.recFails=0
 farm.recWasInRaid=false
-farm.recActivity="checking team, equip best, story and leveling first"
+farm.recActivity="leveling team to 60/80 with XP scrolls first, story bootstrap"
 end
 farm.battle=state
 if UI.battleToggle then UI.battleToggle.set(state) end
@@ -4908,7 +4935,7 @@ farm.recWinsAtRaid=nil
 farm.recActivity="raid ended without win, back to bootstrap"
 F.refreshFarmStatus("recommended: raid no win, raid backoff 10 min, story and leveling")
 elseif not ready then
-farm.recActivity="Story Progress, leveling, equip best"
+farm.recActivity=farm.levelActivity or "Story Progress, equip best, waiting XP scrolls"
 elseif inRaid then
 farm.recActivity="Raid Arsenal Normal in progress"
 elseif F.gemsReady(data) then
