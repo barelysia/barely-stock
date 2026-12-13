@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-storyauto"
+S.version="v2026.12.14-storyfix"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -933,12 +933,12 @@ UI.watermarkBar=new("Frame",{
 BackgroundColor3=Color3.fromRGB(0,0,0),
 BackgroundTransparency=0.12,
 BorderSizePixel=0,
-Size=UDim2.new(0,340,0,34),
-Position=UDim2.new(0,12,1,-46),
+Size=UDim2.new(0,230,0,22),
+Position=UDim2.new(0,8,1,-30),
 },UI.gui)
 S.corner(UI.watermarkBar,8)
 UI.watermark=S.label(UI.watermarkBar,"Barely Hub "..S.version.." | Anime Pixel Legends",
-UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
+UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),10,
 Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
 UI.sidebar=new("Frame",{
 BackgroundColor3=C.sidebar,
@@ -955,7 +955,7 @@ UI.runStage("brand-tabs",function()
 UI.logoBox=new("Frame",{
 BackgroundColor3=Color3.fromRGB(13,13,13),
 BorderSizePixel=0,
-Size=UDim2.new(0,30,0,30),
+Size=UDim2.new(0,20,0,20),
 Position=UDim2.new(0,12,0,17),
 },UI.sidebar)
 S.corner(UI.logoBox,9)
@@ -1196,7 +1196,7 @@ end
 UI.statusPill=new("TextButton",{
 BackgroundColor3=Color3.fromRGB(0,0,0),
 BorderSizePixel=0,
-Size=UDim2.new(0,300,0,44),
+Size=UDim2.new(0,190,0,30),
 Position=UDim2.new(0.5,0,0,14),
 AnchorPoint=Vector2.new(0.5,0),
 Text="",
@@ -1204,35 +1204,35 @@ AutoButtonColor=false,
 Visible=false,
 ZIndex=95,
 },UI.gui)
-S.corner(UI.statusPill,22)
+S.corner(UI.statusPill,15)
 S.stroke(UI.statusPill)
 UI.pillBadge=new("Frame",{
 BackgroundColor3=C.cardAlt,
 BorderSizePixel=0,
 Size=UDim2.new(0,30,0,30),
-Position=UDim2.new(0,10,0.5,0),
+Position=UDim2.new(0,6,0.5,0),
 AnchorPoint=Vector2.new(0,0.5),
 ZIndex=96,
 },UI.statusPill)
-S.corner(UI.pillBadge,15)
+S.corner(UI.pillBadge,10)
 UI.pillBadgeText=S.label(UI.pillBadge,"B",UDim2.new(1,0,1,0),
-UDim2.new(0,0,0,0),15,Color3.fromRGB(255,255,255),true,
+UDim2.new(0,0,0,0),11,Color3.fromRGB(255,255,255),true,
 Enum.TextXAlignment.Center)
 UI.pillBadgeText.ZIndex=97
-UI.pillTitle=S.label(UI.statusPill,"Barely Hub",UDim2.new(0,110,1,0),
-UDim2.new(0,50,0,0),14,C.text,true)
+UI.pillTitle=S.label(UI.statusPill,"Barely Hub",UDim2.new(0,76,1,0),
+UDim2.new(0,32,0,0),11,C.text,true)
 UI.pillTitle.ZIndex=96
 UI.pillDot=new("Frame",{
 BackgroundColor3=C.green,
 BorderSizePixel=0,
-Size=UDim2.new(0,8,0,8),
-Position=UDim2.new(0,158,0.5,0),
+Size=UDim2.new(0,6,0,6),
+Position=UDim2.new(0,112,0.5,0),
 AnchorPoint=Vector2.new(0,0.5),
 ZIndex=96,
 },UI.statusPill)
-S.corner(UI.pillDot,4)
-UI.pillTimer=S.label(UI.statusPill,"00:00",UDim2.new(0,104,1,0),
-UDim2.new(1,-116,0,0),14,C.muted,true,Enum.TextXAlignment.Right)
+S.corner(UI.pillDot,3)
+UI.pillTimer=S.label(UI.statusPill,"00:00",UDim2.new(0,62,1,0),
+UDim2.new(1,-70,0,0),11,C.muted,true,Enum.TextXAlignment.Right)
 UI.pillTimer.ZIndex=96
 function UI.updatePillTimer()
 local a=math.max(0,math.floor(os.clock()
@@ -1281,12 +1281,12 @@ UI.watermarkBar=new("Frame",{
 BackgroundColor3=Color3.fromRGB(0,0,0),
 BackgroundTransparency=0.12,
 BorderSizePixel=0,
-Size=UDim2.new(0,340,0,34),
-Position=UDim2.new(0,12,1,-46),
+Size=UDim2.new(0,230,0,22),
+Position=UDim2.new(0,8,1,-30),
 },UI.gui)
 S.corner(UI.watermarkBar,8)
 UI.watermark=S.label(UI.watermarkBar,"Barely Hub "..S.version.." | Anime Pixel Legends",
-UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
+UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),10,
 Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
 end
 if UI.watermarkBar then
@@ -2879,13 +2879,25 @@ local n=tonumber(k)
 if n then stars[n]=tonumber(v) or 0 end
 end
 end
+local highest=0
 for i=1,cap do
-if (stars[i] or 0)>0 then done=done+1
-elseif nextStage==cap and done<cap then nextStage=i end
+if (stars[i] or 0)>0 then done=done+1 highest=i end
+end
+if highest>=cap then
+nextStage=cap
+for i=1,cap do if (stars[i] or 0)==0 then nextStage=i break end end
+else
+nextStage=highest+1
 end
 if done>=cap then nextStage=cap end
 local pct=cap>0 and math.floor(done/cap*100+0.5) or 100
 return done,cap,pct,nextStage,done>=cap,stars
+end
+function F.stageLabel(stage)
+local per=F.perChapter and F.perChapter() or 5
+local ch=math.floor((stage-1)/per)+1
+local st=(stage-1)%per+1
+return ch.."-"..st
 end
 function F.storyStarsAt(data,stage,diff)
 local t=nil
@@ -2949,7 +2961,7 @@ local lock=ready and "raid unlocked" or ("raid locked: "..reason)
 local wd=""
 if a.mode=="Raid" then wd=" W"..a.raidWinsAt.."/D"..a.raidDeaths
 else wd=" W"..a.storyWins.."/D"..a.storyDeaths end
-return a.mode.." "..a.target.." diff "..a.diff..wd.." | story "..done.."/"..cap.." ("..pct.."%)"..(finished and " done" or " next stage "..nextStage).." | "..lock.." | Next: "..a.reason
+return a.mode.." "..a.target.." diff "..a.diff..wd.." | story "..done.."/"..cap.." ("..pct.."%)"..(finished and " done" or " next frontier "..F.stageLabel(nextStage)).." | "..lock.." | Next: "..a.reason
 end
 function F.adaptBegin(mode,target,diff,data)
 local a=F.adapt()
@@ -3103,16 +3115,19 @@ local a=F.adapt()
 local done,cap,pct,nextStage,finished=F.storyProgress(data)
 if a.farmStage then
 local key=F.adaptKey("Story",a.farmStage,a.storyDiff)
-if not F.adaptBackedOff(key) then return a.farmStage,a.storyDiff,"farm easier stage after death, wins "..a.easyWins.."/3" end
+if not F.adaptBackedOff(key) then return a.farmStage,a.storyDiff,"death backoff farm "..F.stageLabel(a.farmStage)..", wins "..a.easyWins.."/3" end
 end
 local stage=nextStage
 if finished then stage=cap end
-local key=F.adaptKey("Story",stage,a.storyDiff)
+local diff=a.storyDiff
+if not finished then diff=1 end
+local key=F.adaptKey("Story",stage,diff)
 local backed,left=F.adaptBackedOff(key)
 if backed then
-return math.max(1,stage-1),math.max(1,a.storyDiff-1),"target backed off "..math.ceil(left/60).." min, farm previous stage"
+local farmStage=math.max(1,stage-1)
+return farmStage,1,"death backoff farm "..F.stageLabel(farmStage).." (frontier "..F.stageLabel(stage).." backed off "..math.ceil(left/60).." min)"
 end
-return stage,a.storyDiff,finished and "story done, repeat last stage diff "..a.storyDiff or "story first, stage "..stage.." of "..cap.." ("..pct.."%)"
+return stage,diff,finished and "story done, repeat last stage "..F.stageLabel(stage).." diff "..diff or "frontier "..F.stageLabel(stage).." diff 1, story "..done.."/"..cap.." ("..pct.."%), missing stars chased after all stages cleared"
 end
 function F.adaptRaidTarget(data)
 local a=F.adapt()
@@ -4434,12 +4449,16 @@ end
 end
 end
 if farm.storyPlan=="Three-Star"then
+local allClear=true
+for b=1,c do if(a[b]or 0)==0 then allClear=false break end end
+if allClear then
 for b=1,c do
 if(a[b]or 0)<3 then
 return b
 end
 end
 return c
+end
 end
 if farm.storyPlan=="Repeat"then
 local b=1
@@ -4450,21 +4469,33 @@ end
 end
 return b
 end
+local highest=0
 for b=1,c do
-if(a[b]or 0)==0 then
-return b
+if(a[b]or 0)>0 then highest=b end
 end
-end
+if highest>=c then
+for b=1,c do if(a[b]or 0)==0 then return b end end
 return c
+end
+return highest+1
 end
 function F.firstUnfinishedStage(data)
 local cap=F.storyCap()
+local highest=0
+if data and type(data.story)=="table" then
+for i=1,cap do
+if (tonumber(data.story[i]) or tonumber(data.story[tostring(i)]) or 0)>0 then highest=i end
+end
+end
+if highest>=cap then
 if data and type(data.story)=="table" then
 for i=1,cap do
 if (tonumber(data.story[i]) or tonumber(data.story[tostring(i)]) or 0)==0 then return i end
 end
 end
 return cap
+end
+return highest+1
 end
 function F.startStoryOnce()
 if F.resolveCrestPrompt then F.resolveCrestPrompt("before Story start",true) end
