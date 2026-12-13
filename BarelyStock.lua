@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-storyfix"
+S.version="v2026.12.14-taiyaki"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -1817,6 +1817,9 @@ crests=false,
 crestMinR=3,
 crestReserve=0,
 crestRolls=0,
+taiyaki=false,
+taiyakiCooked=0,
+taiyakiNote="",
 secretActive=false,
 secretQueued=false,
 secretLastCheck=0,
@@ -1896,7 +1899,7 @@ crestPromptCheckedAt=0,
 crestPromptNote="",
 storyStartNote="",
 }
-F.farmLoops={claim=false,hatch=false,afk=false,raid=false,summon=false,bestHeroes=false,bestPet=false,bestGear=false,level80=false,dupe5=false,gear5=false,crests=false,priority=false,elemRush=false,bossRush=false,worldBoss=false,guildBoss=false,secretBoss=false,specials=false,gearAbilities=false,chapterRun=false,waveFarm=false,arena=false,recovery=false}
+F.farmLoops={claim=false,hatch=false,afk=false,raid=false,summon=false,bestHeroes=false,bestPet=false,bestGear=false,level80=false,dupe5=false,gear5=false,crests=false,taiyaki=false,priority=false,elemRush=false,bossRush=false,worldBoss=false,guildBoss=false,secretBoss=false,specials=false,gearAbilities=false,chapterRun=false,waveFarm=false,arena=false,recovery=false}
 UI.farmUiRefs={}
 F.rankedHeroes,F.teamSize=nil,nil
 F.farmLastRaidAttempt=0
@@ -2447,6 +2450,195 @@ break
 end
 end
 F.farmLoops.afk=false
+end)
+end
+
+function F.ramenModule()
+local ok,mod=pcall(function()return require(ReplicatedStorage.Shared.Ramen)end)
+if ok and type(mod)=="table" then return mod end
+return nil
+end
+function F.taiyakiStock(data)
+local ramen=F.ramenModule()
+if ramen and type(ramen.Food)=="function" then
+local ok,v=pcall(ramen.Food,data,"taiyaki")
+if ok and tonumber(v) then return tonumber(v) end
+local ok2,v2=pcall(ramen.Food,"taiyaki",data)
+if ok2 and tonumber(v2) then return tonumber(v2) end
+end
+if data and type(data.foods)=="table" then return tonumber(data.foods.taiyaki) or 0 end
+return 0
+end
+function F.taiyakiNow(data)
+local ramen=F.ramenModule()
+local id,timeLeft=nil,nil
+local function parse(a,b,c)
+if type(a)=="table" then
+id=a.id or a.foodId or a.mealId or a.food or a.meal or a.name
+timeLeft=tonumber(a.timeLeft or a.left or a.remaining or a.secs or a.seconds or a.time or a.duration)
+if type(id)=="table" then id=id.id or id.name end
+elseif type(a)=="string" then id=a timeLeft=tonumber(b)
+elseif tonumber(a) then timeLeft=tonumber(a) if type(b)=="string" then id=b elseif type(b)=="table" then id=b.id or b.name end end
+if not timeLeft and tonumber(c) then timeLeft=tonumber(c) end
+end
+if ramen and type(ramen.Now)=="function" then
+local ok,a,b,c=pcall(ramen.Now,data)
+if ok then parse(a,b,c) end
+if not id and not timeLeft then local ok2,a2,b2,c2=pcall(ramen.Now) if ok2 then parse(a2,b2,c2) end end
+end
+if data and (not id or not timeLeft) then
+for _,k in ipairs({"food","eating","meal","currentFood","foodId","mealId","activeFood"}) do
+local v=data[k]
+if not id and type(v)=="string" then id=v elseif not id and type(v)=="table" then parse(v) end
+end
+for _,k in ipairs({"foodTime","foodLeft","foodTimeLeft","mealTime","eatingTime","buffTime"}) do
+if not timeLeft and tonumber(data[k]) then timeLeft=tonumber(data[k]) end
+end
+end
+if type(id)=="string" then id=string.lower(id) end
+return id,timeLeft
+end
+function F.taiyakiMeal()
+local ramen=F.ramenModule()
+if ramen and type(ramen.MealById)=="table" then return ramen.MealById.taiyaki,ramen end
+if ramen and type(ramen.Meals)=="table" then
+for k,v in pairs(ramen.Meals) do if k=="taiyaki" or (type(v)=="table" and (v.id=="taiyaki" or string.lower(tostring(v.name or ""))=="taiyaki")) then return v,ramen end end
+end
+return nil,ramen
+end
+function F.taiyakiMissing(data)
+local meal=F.taiyakiMeal()
+local missing={}
+if type(meal)~="table" then return missing end
+local recipe=meal.ingredients or meal.cost or meal.costs or meal.needs or meal.recipe or meal.items
+if type(recipe)~="table" then return missing end
+local ingr=(data and type(data.ingr)=="table") and data.ingr or {}
+for k,v in pairs(recipe) do
+local id,count=nil,nil
+if type(v)=="table" then id=v.id or v.ingredient or v.name count=tonumber(v.count or v.amount or v.qty or v.n) or 1
+elseif type(k)=="string" then id=k count=tonumber(v) or 1 end
+if id then
+local have=tonumber(ingr[id]) or 0
+if have<count then table.insert(missing,id.." "..have.."/"..count) end
+end
+end
+table.sort(missing)
+return missing
+end
+function F.taiyakiCanCook(data)
+local meal,ramen=F.taiyakiMeal()
+if not ramen then return false,0 end
+local maxCook=nil
+if type(ramen.MaxCook)=="function" then
+for _,args in ipairs({{data,"taiyaki"},{"taiyaki",data},{data,meal},{meal,data}}) do
+local ok,v=pcall(ramen.MaxCook,table.unpack(args))
+if ok and tonumber(v) then maxCook=tonumber(v) break end
+end
+end
+if type(ramen.CanCook)=="function" then
+for _,args in ipairs({{data,"taiyaki"},{"taiyaki",data},{data,meal},{meal,data}}) do
+local ok,v,v2=pcall(ramen.CanCook,table.unpack(args))
+if ok and type(v)=="boolean" then return v,maxCook or (v and 5 or 0) end
+if ok and tonumber(v) then return tonumber(v)>0,maxCook or tonumber(v) end
+if ok and type(v2)=="boolean" then return v2,maxCook or 0 end
+end
+end
+if maxCook then return maxCook>0,maxCook end
+local missing=F.taiyakiMissing(data)
+return #missing==0,5
+end
+function F.taiyakiTimeText(secs)
+if not secs then return "unknown" end
+secs=math.max(0,math.floor(secs))
+return string.format("%dh %02dm",math.floor(secs/3600),math.floor((secs%3600)/60))
+end
+function F.taiyakiStatus(msg)
+farm.taiyakiNote=msg
+F.setCardStatus("taiyaki",msg)
+end
+function F.taiyakiCookNow()
+local data=S.getData()
+if not data then F.taiyakiStatus("Taiyaki: data not loaded") return false end
+local stock=F.taiyakiStock(data)
+local need=math.max(0,5-stock)
+if need==0 then
+local _,left=F.taiyakiNow(data)
+F.taiyakiStatus("Taiyaki stock "..stock..", buff "..F.taiyakiTimeText(left).." left, cooked this session "..farm.taiyakiCooked)
+return true
+end
+local can,maxCook=F.taiyakiCanCook(data)
+if not can or (maxCook and maxCook<=0) then
+local missing=F.taiyakiMissing(data)
+F.taiyakiStatus("Taiyaki stock "..stock..", cannot cook, missing "..(#missing>0 and table.concat(missing,", ") or "ingredients")..", cooked this session "..farm.taiyakiCooked)
+return false
+end
+local count=need
+if maxCook and maxCook>0 then count=math.min(count,math.floor(maxCook)) end
+local ok,res=F.invokeRemote("Ramen","cook","taiyaki",count)
+task.wait(0.6)
+local after=S.getData() or data
+local newStock=F.taiyakiStock(after)
+local cooked=math.max(0,newStock-stock)
+if cooked>0 then farm.taiyakiCooked=farm.taiyakiCooked+cooked end
+local _,left=F.taiyakiNow(after)
+if ok and cooked>0 then
+F.taiyakiStatus("Cooked "..cooked.." Taiyaki, stock "..newStock..", buff "..F.taiyakiTimeText(left).." left, cooked this session "..farm.taiyakiCooked)
+return true
+end
+local missing=F.taiyakiMissing(after)
+F.taiyakiStatus("Taiyaki cook rejected: "..F.shortResult(res)..", stock "..newStock..(#missing>0 and (", missing "..table.concat(missing,", ")) or ""))
+return false
+end
+function F.taiyakiEatNow(force)
+local data=S.getData()
+if not data then F.taiyakiStatus("Taiyaki: data not loaded") return false end
+local id,left=F.taiyakiNow(data)
+local isTaiyaki=id and string.find(id,"taiyaki",1,true)
+if id and not isTaiyaki and left and left>0 then
+F.taiyakiStatus("Other food active ("..tostring(id)..", "..F.taiyakiTimeText(left).." left), not replacing it, Taiyaki stock "..F.taiyakiStock(data))
+return false
+end
+local ramen=F.ramenModule()
+local duration=(ramen and tonumber(ramen.Duration)) or 3600
+local maxTime=(ramen and tonumber(ramen.MaxTime)) or duration*5
+local current=(isTaiyaki and left) or 0
+if not force and current>=4*3600 then
+F.taiyakiStatus("Taiyaki buff "..F.taiyakiTimeText(current).." left, stock "..F.taiyakiStock(data)..", cooked this session "..farm.taiyakiCooked)
+return true
+end
+local stock=F.taiyakiStock(data)
+if stock<=0 then F.taiyakiCookNow() data=S.getData() or data stock=F.taiyakiStock(data) end
+if stock<=0 then
+F.taiyakiStatus("No Taiyaki stock to eat, buff "..F.taiyakiTimeText(current).." left")
+return false
+end
+local count=math.ceil(math.max(0,maxTime-current)/duration)
+count=math.max(1,math.min(count,stock,5))
+local ok,res=F.invokeRemote("Ramen","eat","taiyaki",count)
+task.wait(0.6)
+local after=S.getData() or data
+local newId,newLeft=F.taiyakiNow(after)
+if ok then
+F.taiyakiStatus("Ate "..count.." Taiyaki, buff "..F.taiyakiTimeText(newLeft or math.min(maxTime,current+count*duration)).." left, stock "..F.taiyakiStock(after)..", cooked this session "..farm.taiyakiCooked)
+return true
+end
+F.taiyakiStatus("Taiyaki eat rejected: "..F.shortResult(res)..", stock "..F.taiyakiStock(after))
+return false
+end
+function F.taiyakiCheck()
+F.taiyakiCookNow()
+F.taiyakiEatNow(false)
+F.taiyakiCookNow()
+end
+function F.startTaiyakiLoop()
+if F.farmLoops.taiyaki then return end
+F.farmLoops.taiyaki=true
+task.spawn(function()
+while S.alive and farm.taiyaki do
+pcall(F.taiyakiCheck)
+if not F.waitWhile(math.random(120,300),"taiyaki") then break end
+end
+F.farmLoops.taiyaki=false
 end)
 end
 function F.shortResult(a)
@@ -5266,6 +5458,34 @@ local a=F.claimAll()
 F.refreshFarmStatus("claimed "..a.." checks")
 end)
 end)
+
+UI.taiyakiCard=S.card(UI.farmRight,UDim2.new(1,0,0,282),UDim2.new(0,0,0,0))
+UI.taiyakiCard.LayoutOrder=9
+S.cardHeader(UI.taiyakiCard,"Taiyaki")
+UI.cardStatus.taiyaki=S.statusBlock(UI.taiyakiCard,56)
+S.toggleRowLabel(UI.taiyakiCard,"Auto Taiyaki",112)
+UI.taiyakiToggle=S.toggle(UI.taiyakiCard,UDim2.new(1,-18,0,130),false,
+function(a)
+farm.taiyaki=a
+if a then
+F.taiyakiStatus("Auto Taiyaki on, checking buff and stock")
+F.startTaiyakiLoop()
+else
+F.taiyakiStatus("Auto Taiyaki off")
+end
+F.refreshFarmStatus()
+end)
+UI.taiyakiEatButton=S.button(UI.taiyakiCard,"Eat Taiyaki Now",
+UDim2.new(0.5,-24,0,42),UDim2.new(0,18,0,156))
+UI.taiyakiCookButton=S.button(UI.taiyakiCard,"Cook Taiyaki Now",
+UDim2.new(0.5,-24,0,42),UDim2.new(0.5,6,0,156))
+S.note(UI.taiyakiCard,"Keeps +10% gems buff stacked to 5 hours, cooks from ingredient stock to keep 5 Taiyaki ready. Never replaces a different food.",210,52)
+S.connect(UI.taiyakiEatButton.MouseButton1Click,function()
+task.spawn(function()F.taiyakiEatNow(true)end)
+end)
+S.connect(UI.taiyakiCookButton.MouseButton1Click,function()
+task.spawn(F.taiyakiCookNow)
+end)
 UI.equipCard=S.card(UI.farmRight,UDim2.new(1,0,0,518),UDim2.new(0,0,0,0))
 UI.equipCard.LayoutOrder=9
 S.cardHeader(UI.equipCard,"Equip Best")
@@ -5756,7 +5976,7 @@ nextStep="raid loop, summon x50 at 5000 gems"
 else
 nextStep="raid easy to hard, 3 wins scale up, death scales down"
 end
-UI.cardStatus.recommended.Text=S.version.." "..phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | Taiyaki manual +10% gems"..(farm.storyAutoNote and farm.storyAutoNote~="" and " | "..farm.storyAutoNote or "")..(farm.gameAutoKillNote~="" and " | "..farm.gameAutoKillNote or "")
+UI.cardStatus.recommended.Text=S.version.." "..phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | "..(farm.taiyakiNote~="" and farm.taiyakiNote or "Auto Taiyaki +10% gems")..(farm.storyAutoNote and farm.storyAutoNote~="" and " | "..farm.storyAutoNote or "")..(farm.gameAutoKillNote~="" and " | "..farm.gameAutoKillNote or "")
 end
 function F.gemsReady(data)
 return data and (tonumber(data.gems) or 0)>=5000
@@ -5853,8 +6073,11 @@ if state then F.startRecoveryLoop() end
 farm.summon=state
 if UI.summonToggle then UI.summonToggle.set(state) end
 if state then F.startSummonLoop() end
+farm.taiyaki=state
+if UI.taiyakiToggle then UI.taiyakiToggle.set(state) end
+if state then F.startTaiyakiLoop() end
 F.recommendedStatus()
-F.refreshFarmStatus(state and "Recommended preset ON, summon spending active, eat Taiyaki manually" or "Recommended preset off")
+F.refreshFarmStatus(state and "Recommended preset ON, summon spending active, Auto Taiyaki on" or "Recommended preset off")
 if state and not F.farmLoops.recommended then
 F.farmLoops.recommended=true
 task.spawn(function()
@@ -5912,7 +6135,7 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story from Infinity hub easy to hard, game story auto next-stage ON in Phase 1 so next stage starts in 5s, off in raid phase. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests are manual-only, preset does not roll crests, but a pending crest prompt is auto-resolved so it never blocks Story. Eat Taiyaki manually.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story from Infinity hub easy to hard, game story auto next-stage ON in Phase 1 so next stage starts in 5s, off in raid phase. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests are manual-only, preset does not roll crests, but a pending crest prompt is auto-resolved so it never blocks Story. Auto Taiyaki cooks and eats to keep the +10% gems buff stacked to 5 hours.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
@@ -5985,6 +6208,8 @@ farm.gear5=false
 if UI.gear5Toggle then UI.gear5Toggle.set(false)end
 farm.crests=false
 if UI.crestsToggle then UI.crestsToggle.set(false)end
+farm.taiyaki=false
+if UI.taiyakiToggle then UI.taiyakiToggle.set(false)end
 farm.priority=false
 UI.priorityToggle.set(false)
 farm.elemRush=false
@@ -6095,7 +6320,7 @@ pcall(writefile,F.profileIndexPath(),HttpService:JSONEncode(a))
 end
 end
 function F.profileCapture(name)
-local skip={summonPulls=true,rushStarts=true,chapterRuns=true,losses=true,restUntil=true}
+local skip={summonPulls=true,rushStarts=true,chapterRuns=true,losses=true,restUntil=true,taiyakiCooked=true}
 local data={}
 for k,v in pairs(farm)do
 if not skip[k]and(type(v)=="boolean"or type(v)=="string"or type(v)=="number")then
@@ -6237,7 +6462,7 @@ afk=UI.afkToggle,priority=UI.priorityToggle,elemRush=UI.elemToggle,elemUseKeys=U
 bossRush=UI.rushToggle,worldBoss=UI.worldBossToggle,guildBoss=UI.guildToggle,
 secretBoss=UI.secretToggle,specials=UI.specialsToggle,gearAbilities=UI.gearAbilitiesToggle,
 chapterRun=UI.chapterToggle,waveFarm=UI.waveToggle,arena=UI.arenaToggle,
-retryDefeat=UI.retryToggle,useRevive=UI.reviveToggle,raidRotate=UI.rotateToggle,
+retryDefeat=UI.retryToggle,useRevive=UI.reviveToggle,raidRotate=UI.rotateToggle,taiyaki=UI.taiyakiToggle,
 raidPowerDiff=UI.powerDiffToggle,
 }
 for k,ref in pairs(map)do tog(ref,d[k])end
@@ -6393,7 +6618,7 @@ rightOrder=F.farmGroup(UI.farmRight,"Play Modes (continued)",
 rightOrder=F.farmGroup(UI.farmRight,"Battle",
 {UI.battleCard,UI.recoveryCard,UI.modeTeamsCard},false,rightOrder)
 rightOrder=F.farmGroup(UI.farmRight,"Summon and Rewards",
-{UI.summonCard,UI.rewardsCard},false,rightOrder)
+{UI.summonCard,UI.rewardsCard,UI.taiyakiCard},false,rightOrder)
 rightOrder=F.farmGroup(UI.farmRight,"Equip and Upgrades",
 {UI.equipCard,UI.upgradesCard,UI.crestsCard},false,rightOrder)
 rightOrder=F.farmGroup(UI.farmRight,"Session",
