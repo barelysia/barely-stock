@@ -999,7 +999,7 @@ b.text.TextColor3=a and C.text or C.muted
 b.dot.BackgroundColor3=a and C.accent or C.muted
 end
 end
-UI.tabNames={"Home","Stock","Farm","Monitor","Settings"}
+UI.tabNames={"Home","Farm","Monitor","Settings"}
 for c,a in ipairs(UI.tabNames)do
 local b=new("TextButton",{
 BackgroundColor3=Color3.fromRGB(13,13,13),
@@ -1328,138 +1328,29 @@ UI.statLabels[c[2]].Text=S.compact(a or 0)
 end
 end
 end)
-UI.runStage("stock",function()
-UI.stock=UI.pages.Stock
-UI.stockRefresh=S.button(UI.stock,"Refresh",UDim2.new(0,110,0,36),
-UDim2.new(1,-110,0,0))
-UI.stockStatus=S.label(UI.stock,"Secret and Limited first, then pets and heroes.",
-UDim2.new(1,-126,0,36),UDim2.new(0,4,0,0),13,C.muted,false)
-UI.stockScroll=new("ScrollingFrame",{
-BackgroundTransparency=1,
-BorderSizePixel=0,
-Size=UDim2.new(1,0,1,-48),
-Position=UDim2.new(0,0,0,48),
-ScrollBarThickness=4,
-ScrollBarImageColor3=Color3.fromRGB(51,51,51),
-CanvasSize=UDim2.new(0,0,0,0),
-AutomaticCanvasSize=Enum.AutomaticSize.Y,
-},UI.stock)
-UI.stockLayout=new("UIListLayout",{
-Padding=UDim.new(0,8),
-SortOrder=Enum.SortOrder.LayoutOrder,
-},UI.stockScroll)
-function UI.stockSection(f,c,a)
-if#c==0 then
-return a
-end
-local e=S.label(UI.stockScroll,f,UDim2.new(1,-8,0,26),
-UDim2.new(0,4,0,0),15,C.accent,true)
-e.LayoutOrder=a
-a=a+1
-for _,b in ipairs(c)do
-local d=new("Frame",{
-BackgroundColor3=C.card,
-BorderSizePixel=0,
-Size=UDim2.new(1,-8,0,48),
-LayoutOrder=a,
-},UI.stockScroll)
-S.corner(d,10)
-S.stroke(d)
-if b.icon then
-local g=new("ImageLabel",{
-BackgroundTransparency=1,
-Size=UDim2.new(0,38,0,38),
-Position=UDim2.new(0,8,0.5,0),
-AnchorPoint=Vector2.new(0,0.5),
-Image=b.icon,
-ScaleType=Enum.ScaleType.Fit,
-},d)
-S.corner(g,8)
-end
-S.label(d,b.name,UDim2.new(1,-140,1,0),
-UDim2.new(0,56,0,0),15,C.text,true)
-S.label(d,"x"..tostring(b.count),UDim2.new(0,84,1,0),
-UDim2.new(1,-96,0,0),16,C.text,true,
-Enum.TextXAlignment.Right)
-a=a+1
-end
-return a
-end
-function UI.refreshStock()
-local h,b=pcall(S.readInventory)
-if not h or type(b)~="table"then
-UI.stockStatus.Text="Could not read inventory yet."
-return
-end
-for _,a in ipairs(UI.stockScroll:GetChildren())do
-if a~=UI.stockLayout then
-a:Destroy()
-end
-end
-local c,e,d,f={},{},{},{}
-for _,a in ipairs(b.items)do
-if a.category=="Gear"then
-table.insert(f,a)
-elseif a.rarity=="Secret"or a.limited then
-table.insert(c,a)
-elseif a.category=="Pets"then
-table.insert(e,a)
-elseif a.category=="Heroes"then
-table.insert(d,a)
-end
-end
-local a=1
-a=UI.stockSection("Secret & Gear",c,a)
-a=UI.stockSection("Gear",f,a)
-a=UI.stockSection("Pets",e,a)
-a=UI.stockSection("Heroes",d,a)
-if a==1 then
-local g=S.label(UI.stockScroll,"No stock items found yet.",
-UDim2.new(1,-8,0,30),UDim2.new(0,4,0,0),14,C.muted,false)
-g.LayoutOrder=1
-end
-UI.stockStatus.Text="Updated "..S.timeText()
-end
-S.connect(UI.stockRefresh.MouseButton1Click,function()
-task.spawn(UI.refreshStock)
-end)
-end)
 UI.runStage("monitor",function()
 UI.monitor=UI.pages.Monitor
-UI.monitorCard=S.card(UI.monitor,UDim2.new(1,0,0,330),UDim2.new(0,0,0,0))
+UI.monitorCard=S.card(UI.monitor,UDim2.new(1,0,0,392),UDim2.new(0,0,0,0))
 S.label(UI.monitorCard,"Dashboard Sync",UDim2.new(1,-36,0,26),
 UDim2.new(0,18,0,14),17,C.text,true)
+UI.monitorSite=S.label(UI.monitorCard,
+"Auto-connects to barely-stock.miftahul-huda14045.workers.dev",
+UDim2.new(1,-36,0,20),UDim2.new(0,18,0,42),12,C.muted,false)
 S.label(UI.monitorCard,"Enable Monitoring",UDim2.new(1,-130,0,30),
-UDim2.new(0,18,0,56),15,C.text,false)
-UI.monitorStatus=S.label(UI.monitorCard,"Status: Off",
-UDim2.new(1,-36,0,20),UDim2.new(0,18,0,90),13,C.muted,false)
-S.label(UI.monitorCard,"Server URL",UDim2.new(1,-36,0,18),
-UDim2.new(0,18,0,122),12,C.muted,false)
-UI.urlBox=new("TextBox",{
-BackgroundColor3=C.window,
-BorderSizePixel=0,
-Size=UDim2.new(1,-36,0,42),
-Position=UDim2.new(0,18,0,144),
-Text=CONFIG_URL,
-PlaceholderText="http://192.168.1.10:3000",
-TextSize=14,
-TextColor3=C.text,
-PlaceholderColor3=C.muted,
-Font=Enum.Font.Gotham,
-TextXAlignment=Enum.TextXAlignment.Left,
-ClearTextOnFocus=false,
-},UI.monitorCard)
-S.corner(UI.urlBox,10)
-S.stroke(UI.urlBox)
-S.label(UI.monitorCard,"Token",UDim2.new(1,-36,0,18),
-UDim2.new(0,18,0,198),12,C.muted,false)
+UDim2.new(0,18,0,72),15,C.text,false)
+UI.monitorStatus=S.label(UI.monitorCard,"Status: Waiting token",
+UDim2.new(1,-36,0,20),UDim2.new(0,18,0,106),13,C.muted,false)
+UI.monitorDetail=S.label(UI.monitorCard,"Account: "..LocalPlayer.Name.." | Last sync: never",
+UDim2.new(1,-36,0,20),UDim2.new(0,18,0,128),12,C.muted,false)
+S.label(UI.monitorCard,"Token (paste once, saved on this device)",
+UDim2.new(1,-36,0,18),UDim2.new(0,18,0,160),12,C.muted,false)
 UI.tokenBox=new("TextBox",{
 BackgroundColor3=C.window,
 BorderSizePixel=0,
 Size=UDim2.new(1,-36,0,42),
-Position=UDim2.new(0,18,0,220),
-Text=CONFIG_TOKEN,
-PlaceholderText="Your STOCK_TOKEN",
+Position=UDim2.new(0,18,0,182),
+Text="",
+PlaceholderText="Paste your STOCK_TOKEN",
 TextSize=14,
 TextColor3=C.text,
 PlaceholderColor3=C.muted,
@@ -1469,32 +1360,95 @@ ClearTextOnFocus=false,
 },UI.monitorCard)
 S.corner(UI.tokenBox,10)
 S.stroke(UI.tokenBox)
-S.label(UI.monitorCard,"Interval: "..INTERVAL_SECONDS.." seconds, sends only on change",
-UDim2.new(1,-170,0,36),UDim2.new(0,18,0,278),13,C.muted,false)
+UI.monitorHelp=S.label(UI.monitorCard,
+"With the key loadstring this connects by itself. Without it, paste the token once and it auto-connects on every execute.",
+UDim2.new(1,-36,0,44),UDim2.new(0,18,0,234),12,C.muted,false)
+UI.monitorHelp.TextWrapped=true
+UI.monitorHelp.TextYAlignment=Enum.TextYAlignment.Top
+S.label(UI.monitorCard,"Interval: "..INTERVAL_SECONDS.." seconds, heartbeat at least every 60",
+UDim2.new(1,-170,0,36),UDim2.new(0,18,0,292),13,C.muted,false)
 UI.sendNowButton=S.button(UI.monitorCard,"Send Now",
-UDim2.new(0,130,0,40),UDim2.new(1,-148,0,274))
+UDim2.new(0,130,0,40),UDim2.new(1,-148,0,288))
+UI.openSiteButton=S.button(UI.monitorCard,"Open Dashboard",
+UDim2.new(1,-36,0,40),UDim2.new(0,18,0,338))
 S.req=(syn and syn.request)
 or(http and http.request)
 or http_request
 or request
 S.monitoring=false
+S.monitorGen=0
 S.lastSentJson=nil
 S.lastSentAt=0
 S.firstSendDone=false
+S.monitorUrl="https://barely-stock.miftahul-huda14045.workers.dev"
+if CONFIG_URL~=""and not CONFIG_URL:find("__STOCK",1,true)then
+S.monitorUrl=CONFIG_URL:gsub("/+$","")
+end
+S.loaderToken=""
+if CONFIG_TOKEN~=""and not CONFIG_TOKEN:find("__STOCK",1,true)then
+S.loaderToken=CONFIG_TOKEN
+end
+function S.trimToken(a)
+return(tostring(a or""):gsub("^%s+",""):gsub("%s+$",""))
+end
+function S.savedToken()
+local a=""
+pcall(function()
+if isfile and readfile and isfile("barely-hub-token.txt")then
+a=readfile("barely-hub-token.txt")
+end
+end)
+return S.trimToken(a)
+end
+function S.saveToken(a)
+a=S.trimToken(a)
+if a==""then
+return
+end
+pcall(function()
+if writefile then
+writefile("barely-hub-token.txt",a)
+end
+end)
+end
+function S.currentToken()
+if S.loaderToken~=""then
+return S.loaderToken
+end
+local a=S.trimToken(UI.tokenBox.Text)
+if a~=""then
+return a
+end
+return S.savedToken()
+end
 function S.setStatus(b,a)
 UI.monitorStatus.Text="Status: "..b
 UI.monitorStatus.TextColor3=a or C.muted
 end
+function S.setDetail(a)
+UI.monitorDetail.Text="Account: "..LocalPlayer.Name.." | Last sync: "..a
+end
+if S.loaderToken~=""then
+UI.tokenBox.Text=""
+UI.tokenBox.PlaceholderText="Connected via key loadstring"
+UI.tokenBox.TextEditable=false
+UI.monitorHelp.Text="Token supplied by your key loadstring. Monitoring starts automatically on execute."
+else
+UI.tokenBox.Text=S.savedToken()
+end
 function S.sendOnce(f)
-local g=UI.urlBox.Text
-local h=UI.tokenBox.Text
-if g==""or g:find("__STOCK",1,true)then
-S.setStatus("Fill the server URL first, for example http://192.168.1.10:3000",C.red)
+local h=S.currentToken()
+if h==""then
+S.setStatus("Waiting token",C.muted)
+S.setDetail("never")
 return false
+end
+if S.loaderToken==""then
+S.saveToken(h)
 end
 if not S.req then
 S.setStatus("No HTTP request function in this executor",C.red)
-S.notify("Barely Stock","No HTTP request function found in this executor.")
+S.notify("Barely Hub","No HTTP request function found in this executor.")
 return false
 end
 local j,c=pcall(S.readInventory)
@@ -1511,12 +1465,13 @@ end
 local b=HttpService:JSONEncode(e)
 if not f and b==S.lastSentJson
 and os.clock()-S.lastSentAt<60 then
-S.setStatus("Connected, no change at "..S.timeText(),C.green)
+S.setStatus("Connected",C.green)
+S.setDetail(S.timeText())
 return true
 end
-S.setStatus("Sending...",C.muted)
+S.setStatus("Connecting...",C.muted)
 local i,a=pcall(S.req,{
-Url=g.."/api/stock",
+Url=S.monitorUrl.."/api/stock",
 Method="POST",
 Headers={
 ["Content-Type"]="application/json",
@@ -1526,42 +1481,63 @@ Body=HttpService:JSONEncode(c),
 })
 if not i then
 S.setStatus("Error: "..tostring(a),C.red)
-S.notify("Barely Stock","Send failed. Check the server URL and WiFi.")
+S.notify("Barely Hub","Send failed. Check your connection.")
 return false
 end
 local d=a and(a.StatusCode or a.Status)
 if d==200 then
 S.lastSentJson=b
 S.lastSentAt=os.clock()
-S.setStatus("Connected, last sent "..S.timeText(),C.green)
+S.setStatus("Connected",C.green)
+S.setDetail(S.timeText())
 if not S.firstSendDone then
 S.firstSendDone=true
-S.notify("Barely Stock","Monitoring connected. Stock sent to your dashboard.")
+S.notify("Barely Hub","Monitoring connected to your dashboard.")
 end
 return true
 end
-S.setStatus("Server replied "..tostring(d),C.red)
-S.notify("Barely Stock","Server replied "..tostring(d)..". Check the token.")
+S.setStatus("Server replied "..tostring(d)..", check the token",C.red)
+S.notify("Barely Hub","Server replied "..tostring(d)..". Check the token.")
 return false
 end
-UI.monitorToggle=S.toggle(UI.monitorCard,UDim2.new(1,-18,0,71),false,
-function(b)
-S.monitoring=b
-if b then
-S.setStatus("Starting...",C.muted)
+function S.setMonitoring(b)
+S.monitoring=b and true or false
+S.monitorGen=S.monitorGen+1
+local g=S.monitorGen
+if UI.monitorToggle then
+UI.monitorToggle.set(S.monitoring)
+end
+if not S.monitoring then
+S.setStatus(S.currentToken()==""and"Waiting token"or"Off",C.muted)
+return
+end
+S.setStatus(S.currentToken()==""and"Waiting token"or"Connecting...",C.muted)
 task.spawn(function()
-while S.monitoring do
+while S.monitoring and S.monitorGen==g do
 S.sendOnce(false)
 local a=0
-while S.monitoring and a<INTERVAL_SECONDS do
+while S.monitoring and S.monitorGen==g and a<INTERVAL_SECONDS do
 task.wait(1)
 a=a+1
 end
 end
-S.setStatus("Off",C.muted)
+end)
+end
+UI.monitorToggle=S.toggle(UI.monitorCard,UDim2.new(1,-18,0,87),false,
+function(b)
+S.setMonitoring(b)
+end)
+S.connect(UI.tokenBox.FocusLost,function()
+local a=S.trimToken(UI.tokenBox.Text)
+if a~=""then
+S.saveToken(a)
+if S.monitoring then
+task.spawn(function()
+S.sendOnce(true)
 end)
 else
-S.setStatus("Off",C.muted)
+S.setMonitoring(true)
+end
 end
 end)
 S.connect(UI.sendNowButton.MouseButton1Click,function()
@@ -1569,6 +1545,17 @@ task.spawn(function()
 S.sendOnce(true)
 end)
 end)
+S.connect(UI.openSiteButton.MouseButton1Click,function()
+pcall(function()
+game:GetService("GuiService"):OpenBrowserWindow(S.monitorUrl)
+end)
+S.setStatus("Dashboard: "..S.monitorUrl,C.muted)
+end)
+if S.currentToken()~=""then
+S.setMonitoring(true)
+else
+S.setStatus("Waiting token",C.muted)
+end
 end)
 UI.runStage("settings",function()
 UI.settings=UI.pages.Settings
@@ -4230,14 +4217,11 @@ end)
 task.spawn(function()
 while S.alive do
 UI.refreshHome()
-if UI.activeTab=="Stock"and UI.window.Visible then
-UI.refreshStock()
-end
 task.wait(5)
 end
 end)
 UI.stage("ready")
 UI.showTab("Home")
 task.spawn(UI.refreshHome)
-S.notify("Barely Stock","GUI loaded. Open the Monitor tab to start syncing.")
+S.notify("Barely Hub",S.monitoring and"GUI loaded. Monitor auto-connecting to your dashboard."or"GUI loaded. Paste your token in Monitor once to auto-connect.")
 print("[BarelyStock] GUI loaded for "..LocalPlayer.Name)
