@@ -1,5 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
+S.version="v2026.12.14-storyfirst2"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -936,7 +937,7 @@ Size=UDim2.new(0,340,0,34),
 Position=UDim2.new(0,12,1,-46),
 },UI.gui)
 S.corner(UI.watermarkBar,8)
-UI.watermark=S.label(UI.watermarkBar,"Barely Hub | Anime Pixel Legends",
+UI.watermark=S.label(UI.watermarkBar,"Barely Hub "..S.version.." | Anime Pixel Legends",
 UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
 Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
 UI.sidebar=new("Frame",{
@@ -966,7 +967,7 @@ UDim2.new(0,50,0,15),15,C.text,true)
 UI.brandTitle.TextTruncate=Enum.TextTruncate.None
 UI.brandTitle.TextScaled=true
 new("UITextSizeConstraint",{MaxTextSize=15,MinTextSize=10},UI.brandTitle)
-UI.brandSub=S.label(UI.sidebar,"by barelysia",UDim2.new(1,-58,0,16),
+UI.brandSub=S.label(UI.sidebar,"by barelysia | "..S.version,UDim2.new(1,-58,0,16),
 UDim2.new(0,50,0,37),10,C.muted,false)
 UI.brandSub.TextTruncate=Enum.TextTruncate.None
 UI.brandSub.TextScaled=true
@@ -1284,7 +1285,7 @@ Size=UDim2.new(0,340,0,34),
 Position=UDim2.new(0,12,1,-46),
 },UI.gui)
 S.corner(UI.watermarkBar,8)
-UI.watermark=S.label(UI.watermarkBar,"Barely Hub | Anime Pixel Legends",
+UI.watermark=S.label(UI.watermarkBar,"Barely Hub "..S.version.." | Anime Pixel Legends",
 UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
 Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
 end
@@ -1878,6 +1879,10 @@ recFellCounted=false,
 recSettled=false,
 recFails=0,
 recActivity="idle",
+manualRaid=false,
+gameAutoKillNote="",
+leftRaidForStory=false,
+lastAutoKillCheck=0,
 }
 F.farmLoops={claim=false,hatch=false,afk=false,raid=false,summon=false,bestHeroes=false,bestPet=false,bestGear=false,level80=false,dupe5=false,gear5=false,crests=false,priority=false,elemRush=false,bossRush=false,worldBoss=false,guildBoss=false,secretBoss=false,specials=false,gearAbilities=false,chapterRun=false,waveFarm=false,arena=false,recovery=false}
 UI.farmUiRefs={}
@@ -2063,6 +2068,36 @@ a:FireServer(c,b)
 end)
 return e,d
 end
+function F.killGameAutos(reason)
+local data=S.getData()
+local killed={}
+local manualOK=farm.manualRaid and not farm.recommended and not farm.priority
+if not manualOK then
+F.fireSetting("raidAuto",false)
+if data and data.raidAuto==true then table.insert(killed,"raidAuto") end
+end
+F.fireSetting("storyAuto",false)
+if data and (data.storyAuto==true or data.storyAuto=="repeat") then table.insert(killed,"storyAuto") end
+if #killed>0 then
+farm.gameAutoKillNote="killed game "..table.concat(killed,"+").." ("..tostring(reason or "guard")..")"
+F.refreshFarmStatus(farm.gameAutoKillNote)
+if F.recommendedStatus then F.recommendedStatus() end
+end
+return killed
+end
+function F.leaveRaidForStory(reason)
+if farm.leftRaidForStory then return false end
+local readable,inRaid=F.inRaidNow()
+if readable and inRaid then
+farm.leftRaidForStory=true
+local ok,res=F.invokeRemote("Raid","leave")
+farm.recActivity="left raid, story first ("..tostring(reason or "gate closed")..")"
+F.refreshFarmStatus("left raid for story: "..(ok and F.shortResult(res) or "leave failed"))
+if F.recommendedStatus then F.recommendedStatus() end
+return true
+end
+return false
+end
 function F.invokeRemote(d,...)
 local a=F.getRemote(d)
 if not a then
@@ -2224,6 +2259,7 @@ end
 function F.startRaidOnce()
 local gateOpen,gateReason=F.raidGateOpen()
 if not gateOpen then
+F.killGameAutos("raid gate closed")
 farm.recActivity="Raid locked: "..gateReason
 F.refreshFarmStatus("recommended bootstrap, raid locked: "..gateReason)
 if F.recommendedStatus then F.recommendedStatus() end
@@ -2278,6 +2314,15 @@ local c,a=F.invokeRemote("Raid","create",farm.raidDiff,farm.raidBoss)
 F.refreshFarmStatus("raid create "..farm.raidBoss.." diff "..farm.raidDiff
 ..": "..(c and F.shortResult(a)or("failed "..F.shortResult(a))))
 task.wait(1.5+math.random()*1.5)
+local gate2,reason2=F.raidGateOpen()
+if not gate2 then
+F.killGameAutos("raid gate closed before start")
+F.invokeRemote("Raid","leave")
+farm.recActivity="Raid blocked before start: "..reason2
+F.refreshFarmStatus("raid blocked, story first: "..reason2)
+if F.recommendedStatus then F.recommendedStatus() end
+return false,false
+end
 local d,b=F.invokeRemote("Raid","start")
 if d then
 F.refreshFarmStatus("raid start sent: "..F.shortResult(b))
@@ -4578,6 +4623,14 @@ S.toggleRowLabel(UI.raidCard,"Auto Raid",112)
 UI.raidToggle=S.toggle(UI.raidCard,UDim2.new(1,-18,0,130),false,
 function(a)
 farm.raid=a
+farm.manualRaid=a and not farm.recommended and not farm.priority or false
+if a and (farm.recommended or farm.priority) then
+F.killGameAutos("manual raid blocked by story gate")
+F.refreshFarmStatus("raid toggle noted, game raidAuto kept OFF, story gate controls raid")
+if F.recommendedStatus then F.recommendedStatus() end
+F.startRaidLoop()
+return
+end
 if a then
 F.startRaidLoop()
 end
@@ -5148,13 +5201,13 @@ end)
 S.note(UI.rotationCard,"Rotation cycles the Raid boss each start. Power difficulty picks NORMAL, NIGHTMARE, or ABYSS from team power.",200,40)
 UI.recommendedCard=S.card(UI.farmLeft,UDim2.new(1,0,0,336),UDim2.new(0,0,0,0))
 UI.recommendedCard.LayoutOrder=2
-S.cardHeader(UI.recommendedCard,"Recommended Setting")
+S.cardHeader(UI.recommendedCard,"Recommended Setting | "..S.version)
 UI.cardStatus.recommended=S.statusBlock(UI.recommendedCard,56)
 UI.cardStatus.recommended.Size=UDim2.new(1,-36,0,66)
 S.toggleRowLabel(UI.recommendedCard,"Recommended AFK Preset",146)
 function F.recommendedStatus()
 if not farm.recommended then
-UI.cardStatus.recommended.Text="Off. One toggle: Secret Boss top, Story completion first, raid after story done or 45000 power and min lv60. Death drops difficulty and farms easier target."
+UI.cardStatus.recommended.Text=S.version.." Off. One toggle: Secret Boss top, Story completion first, raid after story done or 45000 power and min lv60. Death drops difficulty and farms easier target."
 return
 end
 local data=S.getData()
@@ -5172,7 +5225,7 @@ nextStep="raid loop, summon x50 at 5000 gems"
 else
 nextStep="raid easy to hard, 3 wins scale up, death scales down"
 end
-UI.cardStatus.recommended.Text=phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | Taiyaki manual +10% gems"
+UI.cardStatus.recommended.Text=S.version.." "..phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | Taiyaki manual +10% gems"..(farm.gameAutoKillNote~="" and " | "..farm.gameAutoKillNote or "")
 end
 function F.gemsReady(data)
 return data and (tonumber(data.gems) or 0)>=5000
@@ -5189,6 +5242,10 @@ farm.recWasInRaid=false
 farm.adapt=nil
 F.adapt()
 farm.recActivity="Story first, leveling team to 60/80 with XP scrolls, raid locked until story done or 45000 power min lv60"
+farm.manualRaid=false
+farm.leftRaidForStory=false
+F.killGameAutos("Recommended on")
+if not F.raidGateOpen() then F.leaveRaidForStory("Recommended on, gate closed") end
 end
 farm.battle=state
 if UI.battleToggle then UI.battleToggle.set(state) end
@@ -5275,6 +5332,15 @@ F.refreshFarmStatus("recommended: raid win recorded, Phase 3 Settle")
 end
 farm.recLastWins=wins
 local readable,inRaid=F.inRaidNow()
+if not inRaid then farm.leftRaidForStory=false end
+if os.clock()-(farm.lastAutoKillCheck or 0)>=10 then
+farm.lastAutoKillCheck=os.clock()
+local gateNow=F.raidGateOpen()
+if data and (data.raidAuto==true or data.storyAuto==true or data.storyAuto=="repeat") then
+F.killGameAutos("Recommended guard")
+end
+if not gateNow and inRaid then F.leaveRaidForStory("guard, gate closed") end
+end
 F.secretBossCheck(false)
 F.adaptCheck(data)
 local phase,_,_,_,_,ready=F.recPhase(data)
@@ -5317,7 +5383,7 @@ UI.raidToggle.set(a)
 if a then
 F.startRaidLoop()
 end
-F.fireSetting("raidAuto",a)
+if farm.recommended then F.killGameAutos("Auto All under Recommended") else F.fireSetting("raidAuto",a) end
 farm.claim=a
 UI.claimToggle.set(a)
 if a then
@@ -5426,13 +5492,9 @@ if a.auto==true then
 farm.battle=true
 UI.battleToggle.set(true)
 end
-if a.storyAuto==true or a.storyAuto=="repeat"then
-F.applyStoryMode(a.storyAuto,false)
-end
-if a.raidAuto==true then
-farm.raid=true
-UI.raidToggle.set(true)
-F.startRaidLoop()
+F.killGameAutos("script start, persisted game auto")
+if a.raidAuto==true or a.storyAuto==true or a.storyAuto=="repeat" then
+F.refreshFarmStatus("script start: "..S.version.." killed persisted game raidAuto/storyAuto, use Recommended or manual toggles")
 end
 F.refreshFarmStatus()
 end)
@@ -5639,7 +5701,12 @@ raidPowerDiff=UI.powerDiffToggle,
 for k,ref in pairs(map)do tog(ref,d[k])end
 if d.storyMode~=nil then F.applyStoryMode(d.storyMode,true)end
 if profile.monitor~=nil and S.setMonitoring then S.setMonitoring(profile.monitor)end
-F.refreshFarmStatus("profile loaded")
+if farm.recommended or farm.priority then
+farm.manualRaid=false
+F.killGameAutos("profile loaded")
+if not F.raidGateOpen() then F.leaveRaidForStory("profile loaded, gate closed") end
+end
+F.refreshFarmStatus("profile loaded "..S.version)
 end
 function F.profileLoad(name)
 if not name then return false,"Select a profile first"end
@@ -5830,5 +5897,5 @@ end)
 UI.stage("ready")
 UI.showTab("Home")
 task.spawn(UI.refreshHome)
-S.notify("Barely Hub",S.monitoring and"GUI loaded. Monitor auto-connecting to your dashboard."or"GUI loaded. Paste your token in Monitor once to auto-connect.")
-print("[BarelyStock] GUI loaded for "..LocalPlayer.Name)
+S.notify("Barely Hub "..S.version,S.monitoring and"GUI loaded. Monitor auto-connecting to your dashboard."or"GUI loaded. Paste your token in Monitor once to auto-connect.")
+print("[BarelyStock] "..S.version.." GUI loaded for "..LocalPlayer.Name)
