@@ -903,6 +903,37 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 </html>
 `;
 
+// Personal one-line loader: GET /BarelyStock.lua?key=<STOCK_TOKEN> returns
+// the GUI script from the public repo with the server URL and token already
+// filled in, so Delta only needs one saved loadstring line. The token never
+// lives in the public repo, only in this secret and the owner's Delta.
+async function handleGuiScript(req, env) {
+  if (!env.STOCK_TOKEN) {
+    return jsonResponse(500, { ok: false, error: "Server is not configured." });
+  }
+  const url = new URL(req.url);
+  if (!tokenMatches(url.searchParams.get("key") || "", env.STOCK_TOKEN)) {
+    return jsonResponse(401, { ok: false, error: "Invalid or missing key." });
+  }
+  const raw = await fetch(
+    "https://raw.githubusercontent.com/barelysia/barely-stock/main/BarelyStock.lua",
+    { cf: { cacheTtl: 300 } }
+  );
+  if (!raw.ok) {
+    return jsonResponse(502, { ok: false, error: "Could not fetch GUI script." });
+  }
+  const origin = url.origin;
+  const script = (await raw.text())
+    .split("__STOCK_URL__").join(origin)
+    .split("__STOCK_TOKEN__").join(env.STOCK_TOKEN);
+  return new Response(script, {
+    headers: {
+      "Content-Type": "text/plain; charset=utf-8",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 async function handler(req, env) {
   const url = new URL(req.url);
   if (url.pathname === "/api/stock") {
@@ -923,6 +954,9 @@ async function handler(req, env) {
         "Cache-Control": "public, max-age=300",
       },
     });
+  }
+  if (req.method === "GET" && url.pathname === "/BarelyStock.lua") {
+    return handleGuiScript(req, env);
   }
   const iconMatch = url.pathname.match(/^\/icons\/cache\/(\d+)\.png$/);
   if (req.method === "GET" && iconMatch) return handleIcon(iconMatch[1], env);
