@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-onestar"
+S.version="v2026.12.14-backoffexit"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -2092,6 +2092,7 @@ if ok then ready=r end
 end
 if ready then return false end
 local a=F.adapt and F.adapt() or nil
+if a and a.farmStage and F.backoffExpired and F.backoffExpired() then F.exitBackoff(data,"10 min hard cap") a=F.adapt() end
 if a and (a.farmStage or a.oneStarStage) then return "repeat" end
 return true
 end
@@ -3118,7 +3119,7 @@ return list
 end
 function F.adapt()
 if not farm.adapt then
-farm.adapt={storyDiff=1,raidBossIdx=1,raidDiff=1,wins=0,deaths=0,storyWins=0,storyDeaths=0,raidWinsAt=0,raidDeaths=0,easyWins=0,farmStage=nil,oneStarStage=nil,oneStarAttempts=0,backoff={},backoffUntil=0,frontierLock=0,lastWon=false,pending=nil,mode="Story",target="stage 1",diff=1,reason="story first",powerAtFail=0,hardKey=nil,lastClearSecs=0}
+farm.adapt={storyDiff=1,raidBossIdx=1,raidDiff=1,wins=0,deaths=0,storyWins=0,storyDeaths=0,raidWinsAt=0,raidDeaths=0,easyWins=0,farmStage=nil,oneStarStage=nil,oneStarAttempts=0,backoff={},backoffUntil=0,backoffStartedAt=0,clearLatch=false,frontierLock=0,lastWon=false,pending=nil,mode="Story",target="stage 1",diff=1,reason="story first",powerAtFail=0,hardKey=nil,lastClearSecs=0}
 end
 return farm.adapt
 end
@@ -3158,6 +3159,44 @@ end
 end)
 return fell
 end
+function F.stageClearVisible()
+local clear=false
+pcall(function()
+local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if pg then
+for _,obj in ipairs(pg:GetDescendants()) do
+if obj:IsA("TextLabel") and obj.Visible then
+local t=string.upper(obj.Text or "")
+if string.find(t,"STAGE CLEAR",1,true) or t=="VICTORY" or string.find(t,"STAGE COMPLETE",1,true) or string.find(t,"YOU WIN",1,true) then clear=true break end
+end
+end
+end
+end)
+return clear
+end
+function F.backoffLeft()
+local a=F.adapt()
+if not a.farmStage or not a.backoffStartedAt or a.backoffStartedAt<=0 then return 0 end
+return math.max(0,math.ceil(600-(os.clock()-a.backoffStartedAt)))
+end
+function F.backoffExpired()
+local a=F.adapt()
+return a.farmStage~=nil and a.backoffStartedAt and a.backoffStartedAt>0 and (os.clock()-a.backoffStartedAt)>=600
+end
+function F.exitBackoff(data,why)
+local a=F.adapt()
+a.farmStage=nil
+a.backoffUntil=0
+a.backoffStartedAt=0
+if a.hardKey then a.backoff[a.hardKey]=nil a.hardKey=nil end
+a.reason="death backoff exit ("..tostring(why).."), clean wins "..(a.easyWins or 0).."/3, back to frontier "..F.stageLabel(F.frontierLock(data)).." storyAuto Next"
+if a.pending and a.pending.mode=="Story" then a.pending=nil end
+if F.priorityLast then F.priorityLast.storyPriority=0 end
+if farm.recommended and F.applyRecStoryAuto then F.applyRecStoryAuto("backoff exit, Next") end
+farm.recActivity=F.adaptStatusText(data)
+F.refreshFarmStatus("adaptive backoff exit: "..a.reason)
+if F.recommendedStatus then F.recommendedStatus() end
+end
 function F.adaptStatusText(data)
 local a=F.adapt()
 local done,cap,pct,nextStage,finished=F.storyProgress(data)
@@ -3167,7 +3206,7 @@ local wd=""
 if a.mode=="Raid" then wd=" W"..a.raidWinsAt.."/D"..a.raidDeaths
 else wd=" W"..a.storyWins.."/D"..a.storyDeaths end
 local fl=F.frontierLock(data)
-local autoMode=a.oneStarStage and ("Repeat 1-star attempt "..math.min(3,(a.oneStarAttempts or 0)+1).."/3") or a.farmStage and ("Repeat death backoff farm "..F.stageLabel(a.farmStage).." exactly 1 back, clean wins "..a.easyWins.."/3") or "Next (2/3-star win or repeats done)"
+local autoMode=a.oneStarStage and ("Repeat 1-star attempt "..math.min(3,(a.oneStarAttempts or 0)+1).."/3") or a.farmStage and ("Repeat death backoff farm "..F.stageLabel(a.farmStage).." exactly 1 back, clean wins "..a.easyWins.."/3, backoff "..math.ceil(F.backoffLeft()/60).."m left hard cap 10m") or "Next (2/3-star win or repeats done)"
 return a.mode.." "..a.target.." diff "..a.diff..wd.." | story "..done.."/"..cap.." ("..pct.."%) frontier locked "..F.stageLabel(fl).." auto "..autoMode.." | "..lock.." | Next: "..a.reason
 end
 function F.adaptBegin(mode,target,diff,data)
@@ -3192,16 +3231,19 @@ a.lastWon=true
 local capW=F.storyCap and F.storyCap() or 65
 local tgt=tonumber(pending.target) or 0
 local starsNow=F.storyStarsAt(data,tgt,pending.diff)
-local wasFarm=a.farmStage and tgt==a.farmStage
+local wasFarm=a.farmStage~=nil
 a.storyWins=a.storyWins+1
 if wasFarm then
 local powerNow=F.teamPower(data)
-if a.easyWins>=3 or (a.powerAtFail>0 and powerNow>=a.powerAtFail*1.1) then
+if a.easyWins>=3 or (a.powerAtFail>0 and powerNow>=a.powerAtFail*1.1) or F.backoffExpired() then
+local why=a.easyWins>=3 and "3 clean wins" or (a.powerAtFail>0 and powerNow>=a.powerAtFail*1.1) and "power +10%" or "10 min hard cap"
 a.farmStage=nil
 a.backoffUntil=0
-a.reason="death backoff done ("..(a.easyWins>=3 and "3 clean wins" or "power +10%").."), back to frontier "..F.stageLabel(F.frontierLock(data))
+a.backoffStartedAt=0
+if a.hardKey then a.backoff[a.hardKey]=nil a.hardKey=nil end
+a.reason="death backoff done ("..why.."), clean wins "..a.easyWins.."/3, back to frontier "..F.stageLabel(F.frontierLock(data)).." storyAuto Next"
 else
-a.reason="death backoff farm "..F.stageLabel(tgt).." clean win "..a.easyWins.."/3, stay exactly 1 stage back until 3 clean wins or power +10%"
+a.reason="death backoff farm "..F.stageLabel(a.farmStage or tgt).." clean win "..a.easyWins.."/3, backoff "..math.ceil(F.backoffLeft()/60).."m left hard cap 10m, return frontier after 3 clean wins, power +10% or cap"
 end
 elseif starsNow==1 then
 if a.oneStarStage==tgt then a.oneStarAttempts=(a.oneStarAttempts or 0)+1 else a.oneStarStage=tgt a.oneStarAttempts=0 end
@@ -3282,6 +3324,7 @@ a.powerAtFail=F.teamPower(data)
 if pending.mode=="Story" then
 a.lastWon=false
 a.backoffUntil=os.clock()+600
+if not a.farmStage or not a.backoffStartedAt or a.backoffStartedAt<=0 then a.backoffStartedAt=os.clock() end
 a.storyDeaths=a.storyDeaths+1
 a.storyWins=0
 if a.storyDiff>1 then a.storyDiff=a.storyDiff-1 end
@@ -3289,7 +3332,7 @@ a.oneStarStage=nil
 a.oneStarAttempts=0
 local flD=F.frontierLock(data)
 a.farmStage=math.max(1,flD-1)
-a.reason=why.." at stage "..F.stageLabel(tonumber(pending.target) or flD).." diff "..pending.diff..", back off exactly 1 stage to farm "..F.stageLabel(a.farmStage)..", frontier locked "..F.stageLabel(flD)..", never further down, return after 3 clean wins or power +10%"
+a.reason=why.." at stage "..F.stageLabel(tonumber(pending.target) or flD).." diff "..pending.diff..", back off exactly 1 stage to farm "..F.stageLabel(a.farmStage)..", frontier locked "..F.stageLabel(flD)..", never further down, return after 3 clean wins, power +10% or 10 min hard cap, clean wins 0/3"
 else
 a.raidDeaths=a.raidDeaths+1
 a.raidWinsAt=0
@@ -3313,6 +3356,7 @@ if F.recommendedStatus then F.recommendedStatus() end
 end
 function F.adaptCheck(data)
 local a=F.adapt()
+if F.backoffExpired() then F.exitBackoff(data,"10 min hard cap") return end
 local pending=a.pending
 if not pending then return end
 local fell=F.teamFellVisible()
@@ -3325,7 +3369,12 @@ local elapsed=os.clock()-pending.at
 if pending.mode=="Story" then
 local stars=F.storyStarsAt(data,pending.target,pending.diff)
 local fl=F.frontierLock(data)
-if stars>pending.stars or fl>(tonumber(pending.target) or 0) or (stars>=1 and pending.autoNext and elapsed>10) then
+local clear=F.stageClearVisible()
+if not clear then a.clearLatch=false end
+if clear and not a.clearLatch and elapsed>5 then
+a.clearLatch=true
+F.adaptWin(pending,data)
+elseif stars>pending.stars or (stars>=1 and elapsed>15) or (a.farmStage and stars>=1 and elapsed>15) then
 F.adaptWin(pending,data)
 elseif pending.autoNext and pending.stars>=3 and elapsed>25 and F.waveModeState(data) then
 F.adaptWin(pending,data)
@@ -3344,9 +3393,11 @@ end
 local readable,inRaid=F.inRaidNow()
 if inRaid then pending.wasInRaid=true end
 if pending.wasInRaid and readable and not inRaid and elapsed>20 then
-F.adaptDeath(pending,data,"raid ended without win")
+a.pending=nil
+a.reason="raid ended without win recorded, not counted as death (only TEAM FELL counts), retry"
 elseif elapsed>300 then
-F.adaptDeath(pending,data,"raid no win in 300s, not strong enough")
+a.pending=nil
+a.reason="raid no result in 300s, not counted as death (only TEAM FELL counts), retry"
 end
 end
 end
@@ -3359,7 +3410,7 @@ if a.oneStarStage then
 return a.oneStarStage,1,"1-star repeat stage "..F.stageLabel(a.oneStarStage).." attempt "..math.min(3,(a.oneStarAttempts or 0)+1).."/3, frontier locked "..F.stageLabel(a.oneStarStage)..", Next after 2/3 stars or 3 repeats"
 end
 if a.farmStage then
-return a.farmStage,a.storyDiff,"Repeat death backoff farm "..F.stageLabel(a.farmStage).." exactly 1 stage back, frontier locked "..F.stageLabel(stage)..", clean wins "..a.easyWins.."/3, return frontier after 3 clean wins or power +10%, never chain backwards"
+return a.farmStage,a.storyDiff,"Repeat death backoff farm "..F.stageLabel(a.farmStage).." exactly 1 stage back, frontier locked "..F.stageLabel(stage)..", clean wins "..a.easyWins.."/3, backoff "..math.ceil(F.backoffLeft()/60).."m left hard cap 10m, return frontier after 3 clean wins, power +10% or cap, never chain backwards"
 end
 local diff=a.storyDiff
 if not finished then diff=1 end
