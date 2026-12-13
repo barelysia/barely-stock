@@ -1071,7 +1071,7 @@ S.label(UI.accountChip,LocalPlayer.Name,UDim2.new(1,-58,0,18),
 UDim2.new(0,52,0,8),13,C.text,true)
 S.label(UI.accountChip,"Anime Pixel Legends",UDim2.new(1,-58,0,15),
 UDim2.new(0,52,0,28),11,C.muted,false)
-function UI.makeDraggable(g,i,h)
+function UI.makeDraggable(g,i,h,j)
 local b=false
 local c=nil
 local a=nil
@@ -1082,6 +1082,9 @@ or e.UserInputType==Enum.UserInputType.MouseButton1 then
 b=true
 d=0
 c=e.Position
+local p=g.AbsolutePosition
+g.AnchorPoint=Vector2.new(0,0)
+g.Position=UDim2.new(0,p.X,0,p.Y)
 a=g.Position
 end
 end)
@@ -1090,19 +1093,69 @@ if b and(f.UserInputType==Enum.UserInputType.Touch
 or f.UserInputType==Enum.UserInputType.MouseMovement)then
 local e=f.Position-c
 d=math.max(d,math.abs(e.X)+math.abs(e.Y))
-g.Position=UDim2.new(
-a.X.Scale,a.X.Offset+e.X,
-a.Y.Scale,a.Y.Offset+e.Y)
+local x=a.X.Offset+e.X
+local y=a.Y.Offset+e.Y
+local cam=workspace.CurrentCamera
+if cam then
+local v=cam.ViewportSize
+x=math.clamp(x,0,math.max(0,v.X-g.AbsoluteSize.X))
+y=math.clamp(y,0,math.max(0,v.Y-g.AbsoluteSize.Y))
+end
+g.Position=UDim2.new(0,x,0,y)
 end
 end)
 S.connect(UserInputService.InputEnded,function(e)
 if b and(e.UserInputType==Enum.UserInputType.Touch
 or e.UserInputType==Enum.UserInputType.MouseButton1)then
 b=false
-if h and d<8 then
-h()
+if d<10 then
+if h then h() end
+elseif j then
+j()
 end
 end
+end)
+end
+function UI.overlayPosFile()
+return "BarelyStockProfiles/overlay-position.json"
+end
+function UI.saveOverlayPos()
+pcall(function()
+if not writefile then return end
+if makefolder and isfolder and not isfolder("BarelyStockProfiles")then
+makefolder("BarelyStockProfiles")
+end
+local cam=workspace.CurrentCamera
+local v=cam and cam.ViewportSize or Vector2.new(1,1)
+local function frac(o)
+if not o then return nil end
+return{x=o.AbsolutePosition.X/math.max(1,v.X),
+y=o.AbsolutePosition.Y/math.max(1,v.Y)}
+end
+writefile(UI.overlayPosFile(),HttpService:JSONEncode({
+pill=frac(UI.statusPill),
+watermark=frac(UI.watermarkBar),
+reopen=frac(UI.reopen),
+}))
+end)
+end
+function UI.loadOverlayPos()
+pcall(function()
+if not(readfile and isfile and isfile(UI.overlayPosFile()))then return end
+local data=HttpService:JSONDecode(readfile(UI.overlayPosFile()))
+local cam=workspace.CurrentCamera
+local v=cam and cam.ViewportSize or Vector2.new(1,1)
+local function apply(o,t)
+if o and type(t)=="table" and type(t.x)=="number" and type(t.y)=="number" then
+o.AnchorPoint=Vector2.new(0,0)
+o.Position=UDim2.new(0,
+math.clamp(t.x*v.X,0,math.max(0,v.X-o.AbsoluteSize.X)),
+0,math.clamp(t.y*v.Y,0,math.max(0,v.Y-o.AbsoluteSize.Y)))
+end
+end
+apply(UI.statusPill,data.pill)
+apply(UI.watermarkBar,data.watermark)
+apply(UI.reopen,data.reopen)
 end)
 end
 UI.dragHandle=new("Frame",{
@@ -1215,10 +1268,13 @@ if UI.earlyConn then
 UI.earlyConn:Disconnect()
 UI.earlyConn=nil
 end
-UI.makeDraggable(UI.reopen,UI.reopen,UI.toggleMenu)
-S.connect(UI.statusPill.MouseButton1Click,function()
+UI.makeDraggable(UI.reopen,UI.reopen,UI.toggleMenu,UI.saveOverlayPos)
+UI.statusPill.Active=true
+UI.pillBadge.Active=false
+UI.pillDot.Active=false
+UI.makeDraggable(UI.statusPill,UI.statusPill,function()
 UI.setMenuVisible(true)
-end)
+end,UI.saveOverlayPos)
 if not UI.watermarkBar then
 UI.watermarkBar=new("Frame",{
 BackgroundColor3=Color3.fromRGB(0,0,0),
@@ -1232,6 +1288,12 @@ UI.watermark=S.label(UI.watermarkBar,"Barely Hub | Anime Pixel Legends",
 UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
 Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
 end
+if UI.watermarkBar then
+UI.watermarkBar.Active=true
+if UI.watermark then UI.watermark.Active=false end
+UI.makeDraggable(UI.watermarkBar,UI.watermarkBar,nil,UI.saveOverlayPos)
+end
+UI.loadOverlayPos()
 S.connect(UI.hideButton.MouseButton1Click,function()
 UI.setMenuVisible(false)
 end)
