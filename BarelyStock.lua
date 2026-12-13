@@ -2229,13 +2229,24 @@ F.refreshFarmStatus("recommended bootstrap, raid locked: "..gateReason)
 if F.recommendedStatus then F.recommendedStatus() end
 return false,false
 end
-if farm.recommended then
+local adaptive=farm.recommended or farm.priority
+if adaptive then
 local rd=S.getData()
-farm.recWinsAtRaid=rd and tonumber(rd.raidWins) or 0
-farm.recFellCounted=false
-farm.recActivity="Raid Arsenal Normal"
+local boss,diff,ok,why=F.adaptRaidTarget(rd)
+if not ok then
+farm.recActivity=why
+F.refreshFarmStatus("adaptive: "..why)
+return false,false
 end
-if farm.raidRotate then
+farm.raidBoss=boss
+farm.raidDiff=diff
+F.adapt().reason=why
+if UI.farmUiRefs.raidBossButton then UI.farmUiRefs.raidBossButton.Text="   "..boss end
+if UI.farmUiRefs.raidDiffButton then UI.farmUiRefs.raidDiffButton.Text="   "..(F.raidDiffNames and F.raidDiffNames[diff] or diff) end
+F.adaptBegin("Raid",boss,diff,rd)
+farm.recActivity=F.adaptStatusText(rd)
+end
+if not adaptive and farm.raidRotate then
 local a=F.raidBossList()
 farm.raidBossIndex=farm.raidBossIndex%#a+1
 farm.raidBoss=a[farm.raidBossIndex]
@@ -2243,7 +2254,7 @@ if UI.farmUiRefs.raidBossButton then
 UI.farmUiRefs.raidBossButton.Text="   "..farm.raidBoss
 end
 end
-if farm.raidPowerDiff then
+if not adaptive and farm.raidPowerDiff then
 local c=S.getData()
 local b=F.rankedHeroes(c)
 local a=0
@@ -2292,7 +2303,7 @@ if b then
 F.refreshFarmStatus("raid in progress")
 elseif farm.recommended and not F.raidGateOpen() then
 local _,gr=F.raidGateOpen()
-F.refreshFarmStatus("bootstrap: story and leveling, raid locked ("..gr..")")
+F.refreshFarmStatus("story first, raid locked ("..gr..")")
 elseif farm.priority then
 elseif a>=c then
 F.startRaidOnce()
@@ -2386,7 +2397,7 @@ F.refreshFarmStatus("summon stopped, gems "..f
 .." below "..(5000+farm.gemFloor))
 break
 end
-elseif farm.recommended and not select(4,F.recPhase(j)) and F.recHasLegendaryCarry(j) then
+elseif farm.recommended and not select(5,F.recPhase(j)) and F.recHasLegendaryCarry(j) then
 F.refreshFarmStatus("bootstrap: saving gems, Legendary carry owned, raid locked until ready")
 if not F.waitWhile(45,"summon")then
 break
@@ -2536,6 +2547,249 @@ for _,id in ipairs(data.team) do total=total+(byId[id] or 0) end
 end
 return total
 end
+function F.storyProgress(data)
+local cap=F.storyCap and F.storyCap() or 65
+local done,nextStage=0,cap
+local stars={}
+if data and type(data.story)=="table" then
+for k,v in pairs(data.story) do
+local n=tonumber(k)
+if n then stars[n]=tonumber(v) or 0 end
+end
+end
+for i=1,cap do
+if (stars[i] or 0)>0 then done=done+1
+elseif nextStage==cap and done<cap then nextStage=i end
+end
+if done>=cap then nextStage=cap end
+local pct=cap>0 and math.floor(done/cap*100+0.5) or 100
+return done,cap,pct,nextStage,done>=cap,stars
+end
+function F.storyStarsAt(data,stage,diff)
+local t=nil
+if data then
+if diff==4 then t=data.storyAbyss
+elseif diff==3 then t=data.storyNight
+elseif diff==2 then t=data.storyHard
+else t=data.story end
+end
+if type(t)=="table" then return tonumber(t[stage]) or tonumber(t[tostring(stage)]) or 0 end
+return 0
+end
+F.raidBossOrder={"raid_gun","rb_golem","rb_twin"}
+F.raidBossNames={raid_gun="Arsenal Horror",rb_golem="Siege Golem",rb_twin="Twin Devils"}
+function F.adaptRaidBosses()
+local list={}
+local seen={}
+for _,id in ipairs(F.raidBossOrder) do seen[id]=true table.insert(list,id) end
+for _,id in ipairs(F.raidBossList()) do
+if not seen[id] then seen[id]=true table.insert(list,id) end
+end
+return list
+end
+function F.adapt()
+if not farm.adapt then
+farm.adapt={storyDiff=1,raidBossIdx=1,raidDiff=1,wins=0,deaths=0,storyWins=0,storyDeaths=0,raidWinsAt=0,raidDeaths=0,easyWins=0,farmStage=nil,backoff={},pending=nil,mode="Story",target="stage 1",diff=1,reason="story first",powerAtFail=0,hardKey=nil,lastClearSecs=0}
+end
+return farm.adapt
+end
+function F.adaptKey(mode,target,diff)
+return mode..":"..tostring(target)..":"..tostring(diff)
+end
+function F.adaptBackedOff(key)
+local a=F.adapt()
+local untilT=a.backoff[key] or 0
+return os.clock()<untilT,math.max(0,math.ceil(untilT-os.clock()))
+end
+function F.teamFellVisible()
+local fell=false
+pcall(function()
+local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if pg then
+for _,obj in ipairs(pg:GetDescendants()) do
+if obj:IsA("TextLabel") and obj.Visible then
+local t=string.upper(obj.Text or "")
+if string.find(t,"YOUR TEAM FELL",1,true) or string.find(t,"TEAM FELL",1,true) or t=="DEFEAT" or string.find(t,"YOU DIED",1,true) then
+fell=true
+break
+end
+end
+end
+end
+end)
+return fell
+end
+function F.adaptStatusText(data)
+local a=F.adapt()
+local done,cap,pct,nextStage,finished=F.storyProgress(data)
+local _,_,_,_,ready,reason=F.recPhase(data)
+local lock=ready and "raid unlocked" or ("raid locked: "..reason)
+local wd=""
+if a.mode=="Raid" then wd=" W"..a.raidWinsAt.."/D"..a.raidDeaths
+else wd=" W"..a.storyWins.."/D"..a.storyDeaths end
+return a.mode.." "..a.target.." diff "..a.diff..wd.." | story "..done.."/"..cap.." ("..pct.."%)"..(finished and " done" or " next stage "..nextStage).." | "..lock.." | Next: "..a.reason
+end
+function F.adaptBegin(mode,target,diff,data)
+local a=F.adapt()
+a.mode=mode
+a.target=mode=="Story" and ("stage "..target) or (F.raidBossNames[target] or tostring(target))
+a.diff=diff
+a.pending={mode=mode,target=target,diff=diff,at=os.clock(),stars=F.storyStarsAt(data,target,diff),wins=data and tonumber(data.raidWins) or 0,power=F.teamPower(data),wasInRaid=false,fellCounted=false}
+if mode=="Raid" then
+farm.recWinsAtRaid=a.pending.wins
+farm.recFellCounted=false
+end
+end
+function F.adaptWin(pending,data)
+local a=F.adapt()
+local secs=math.floor(os.clock()-pending.at)
+a.lastClearSecs=secs
+a.wins=a.wins+1
+a.easyWins=a.easyWins+1
+if pending.mode=="Story" then
+a.storyWins=a.storyWins+1
+a.reason="won stage "..pending.target.." diff "..pending.diff.." in "..secs.."s, continue story"
+if a.farmStage and a.easyWins>=3 then
+a.farmStage=nil
+if not a.hardKey then a.easyWins=0 end
+a.reason="3 easy wins, back to story progress"
+end
+if a.storyWins>=3 and a.storyDiff<4 and not a.farmStage then
+local done,cap,_,_,finished=F.storyProgress(data)
+if finished then
+a.storyDiff=a.storyDiff+1
+a.storyWins=0
+a.reason="story done, difficulty up to "..a.storyDiff
+end
+end
+else
+a.raidWinsAt=a.raidWinsAt+1
+farm.recSettled=true
+farm.recBackoffUntil=0
+a.reason="raid won in "..secs.."s, keep farming"
+if a.raidWinsAt>=3 then
+a.raidWinsAt=0
+if a.raidDiff<3 then
+a.raidDiff=a.raidDiff+1
+a.reason="3 raid wins no death, difficulty up to "..(F.raidDiffNames and F.raidDiffNames[a.raidDiff] or a.raidDiff)
+else
+local bosses=F.adaptRaidBosses()
+if a.raidBossIdx<#bosses then
+a.raidBossIdx=a.raidBossIdx+1
+a.raidDiff=1
+a.reason="3 Abyss wins, next boss "..(F.raidBossNames[bosses[a.raidBossIdx]] or bosses[a.raidBossIdx]).." Normal"
+end
+end
+end
+end
+if a.hardKey then
+local power=F.teamPower(data)
+if a.easyWins>=3 or (a.powerAtFail>0 and power>=a.powerAtFail*1.1) then
+a.backoff[a.hardKey]=nil
+a.hardKey=nil
+a.easyWins=0
+a.reason=a.reason..", harder target retry unlocked"
+end
+end
+a.pending=nil
+farm.recActivity=F.adaptStatusText(data)
+F.refreshFarmStatus("adaptive win: "..a.reason)
+if F.recommendedStatus then F.recommendedStatus() end
+end
+function F.adaptDeath(pending,data,why)
+local a=F.adapt()
+a.deaths=a.deaths+1
+a.easyWins=0
+local key=F.adaptKey(pending.mode,pending.target,pending.diff)
+a.backoff[key]=os.clock()+600
+a.hardKey=key
+a.powerAtFail=F.teamPower(data)
+if pending.mode=="Story" then
+a.storyDeaths=a.storyDeaths+1
+a.storyWins=0
+if a.storyDiff>1 then a.storyDiff=a.storyDiff-1 end
+a.farmStage=math.max(1,(tonumber(pending.target) or 1)-1)
+a.reason=why.." at stage "..pending.target.." diff "..pending.diff..", drop to diff "..a.storyDiff..", farm stage "..a.farmStage.." to level and gear up"
+else
+a.raidDeaths=a.raidDeaths+1
+a.raidWinsAt=0
+farm.recFails=(farm.recFails or 0)+1
+farm.recBackoffUntil=os.clock()+600
+if a.raidDiff>1 then
+a.raidDiff=a.raidDiff-1
+a.reason=why.." in raid, difficulty down to "..(F.raidDiffNames and F.raidDiffNames[a.raidDiff] or a.raidDiff)..", story farm meanwhile"
+elseif a.raidBossIdx>1 then
+a.raidBossIdx=a.raidBossIdx-1
+a.reason=why.." in raid, easier boss "..(F.raidBossNames[F.adaptRaidBosses()[a.raidBossIdx]] or "").." Normal, story farm meanwhile"
+else
+a.reason=why.." at easiest raid, raid backoff 10 min, story farm to level and gear up"
+end
+end
+a.pending=nil
+farm.recActivity=F.adaptStatusText(data)
+F.refreshFarmStatus("adaptive death: "..a.reason)
+pcall(function() F.invokeRemote("Revive","giveup") end)
+if F.recommendedStatus then F.recommendedStatus() end
+end
+function F.adaptCheck(data)
+local a=F.adapt()
+local pending=a.pending
+if not pending then return end
+local fell=F.teamFellVisible()
+if fell and not pending.fellCounted then
+pending.fellCounted=true
+F.adaptDeath(pending,data,"team fell")
+return
+end
+local elapsed=os.clock()-pending.at
+if pending.mode=="Story" then
+local stars=F.storyStarsAt(data,pending.target,pending.diff)
+if stars>pending.stars then
+F.adaptWin(pending,data)
+elseif elapsed>180 then
+F.adaptDeath(pending,data,"no story progress in 180s, not strong enough")
+end
+else
+local wins=data and tonumber(data.raidWins) or pending.wins
+if wins>pending.wins then
+F.adaptWin(pending,data)
+return
+end
+local readable,inRaid=F.inRaidNow()
+if inRaid then pending.wasInRaid=true end
+if pending.wasInRaid and readable and not inRaid and elapsed>20 then
+F.adaptDeath(pending,data,"raid ended without win")
+elseif elapsed>300 then
+F.adaptDeath(pending,data,"raid no win in 300s, not strong enough")
+end
+end
+end
+function F.adaptStoryTarget(data)
+local a=F.adapt()
+local done,cap,pct,nextStage,finished=F.storyProgress(data)
+if a.farmStage then
+local key=F.adaptKey("Story",a.farmStage,a.storyDiff)
+if not F.adaptBackedOff(key) then return a.farmStage,a.storyDiff,"farm easier stage after death, wins "..a.easyWins.."/3" end
+end
+local stage=nextStage
+if finished then stage=cap end
+local key=F.adaptKey("Story",stage,a.storyDiff)
+local backed,left=F.adaptBackedOff(key)
+if backed then
+return math.max(1,stage-1),math.max(1,a.storyDiff-1),"target backed off "..math.ceil(left/60).." min, farm previous stage"
+end
+return stage,a.storyDiff,finished and "story done, repeat last stage diff "..a.storyDiff or "story first, stage "..stage.." of "..cap.." ("..pct.."%)"
+end
+function F.adaptRaidTarget(data)
+local a=F.adapt()
+local bosses=F.adaptRaidBosses()
+a.raidBossIdx=math.max(1,math.min(a.raidBossIdx,#bosses))
+local boss=bosses[a.raidBossIdx]
+local key=F.adaptKey("Raid",boss,a.raidDiff)
+local backed,left=F.adaptBackedOff(key)
+if backed then return boss,a.raidDiff,false,"raid target backed off "..math.ceil(left/60).." min, story farm meanwhile" end
+return boss,a.raidDiff,true,"raid "..(F.raidBossNames[boss] or boss).." "..(F.raidDiffNames and F.raidDiffNames[a.raidDiff] or a.raidDiff)..", wins "..a.raidWinsAt.."/3 to scale up"
+end
 function F.recStats(data)
 local power=F.teamPower(data)
 local minLv,avgLv,count=0,0,0
@@ -2551,21 +2805,22 @@ end
 avgLv=count>0 and math.floor(sum/count+0.5) or 0
 if minLv==999 then minLv=0 end
 end
-local ready=power>=30000 and minLv>=40
-local reason="raid ready"
-if power<30000 then reason="power "..power.." of 30000"
-elseif minLv<20 then reason="hero level "..minLv.." too low, need 40"
-elseif minLv<40 then reason="min hero level "..minLv.." of 40"
-elseif avgLv<40 then reason="avg hero level "..avgLv.." of 40" end
+local done,cap,pct,nextStage,finished=F.storyProgress(data)
+local ready=finished or (power>=45000 and minLv>=60)
+local reason="raid unlocked"
+if not ready then
+reason="story "..done.."/"..cap.." ("..pct.." percent) first, or power 45000 and min lv60, now power "..power.." min lv"..minLv
+end
 return power,minLv,avgLv,ready,reason
 end
 function F.recPhase(data)
 local power,minLv,avgLv,ready,reason=F.recStats(data)
-if os.clock()<(farm.recBackoffUntil or 0) then
-return "Bootstrap (raid backoff)",power,minLv,avgLv,false,reason
+local done,cap,pct,nextStage,finished=F.storyProgress(data)
+if os.clock()<(farm.recBackoffUntil or 0) and not finished then
+return "Story First (raid backoff)",power,minLv,avgLv,false,reason
 end
 if not ready then
-return "Phase 1 Bootstrap",power,minLv,avgLv,false,reason
+return "Phase 1 Story First",power,minLv,avgLv,false,reason
 end
 if farm.recSettled then
 return "Phase 3 Settle",power,minLv,avgLv,true,reason
@@ -2573,8 +2828,12 @@ end
 return "Phase 2 Raid Ready",power,minLv,avgLv,true,reason
 end
 function F.raidGateOpen()
-if not farm.recommended then return true,"manual" end
-local _,_,_,ready,reason=F.recPhase(S.getData())
+if not farm.recommended and not farm.priority then return true,"manual" end
+local _,_,_,_,ready,reason=F.recPhase(S.getData())
+if ready and farm.recommended then
+local _,_,ok,why=F.adaptRaidTarget(S.getData())
+if not ok then return false,why end
+end
 return ready,reason
 end
 function F.recHasLegendaryCarry(data)
@@ -3193,53 +3452,131 @@ farm.levelActivity=nil
 F.farmLoops.level80=false
 end)
 end
+function F.dupeCopiesLeft(data,heroId)
+if not data then return nil end
+for _,field in ipairs({"copies","dupeCopies","heroCopies","shards","frags","fragments"}) do
+local t=data[field]
+if type(t)=="table" and tonumber(t[heroId])~=nil then
+return tonumber(t[heroId]),field
+end
+end
+return nil
+end
+function F.dupeReason(ok,res,before,after)
+local _,msg=F.responseState(ok,res)
+local text=tostring(msg or "")
+if type(res)=="table" then
+local parts={}
+for _,k in ipairs({"msg","message","reason","error","err","code"}) do
+if res[k]~=nil then table.insert(parts,tostring(k).."="..tostring(res[k])) end
+end
+if res.ok~=nil then table.insert(parts,"ok="..tostring(res.ok)) end
+if #parts>0 then text=table.concat(parts,", ") end
+end
+local low=string.lower(text)
+if string.find(low,"copy",1,true) or string.find(low,"copies",1,true) or string.find(low,"duplicate",1,true) or string.find(low,"not enough",1,true) or string.find(low,"insufficient",1,true) or string.find(low,"need",1,true) then
+return "need duplicate copies: "..text:sub(1,80)
+end
+if after<=before then
+return "no change +"..before.." to +"..after..", server said: "..text:sub(1,80)
+end
+return text:sub(1,80)
+end
 function F.startDupe5Loop()
 if F.farmLoops.dupe5 then
 return
 end
 F.farmLoops.dupe5=true
 task.spawn(function()
-local c={}
 while S.alive and farm.dupe5 do
-local e=S.getData()
-if not e then
+local data=S.getData()
+if not data then
 F.setUpgradeStatus("dupe +5 auto on, waiting for data")
-if not F.waitWhile(10,"dupe5")then break end
+if not F.waitWhile(10,"dupe5") then break end
 else
-local g=F.teamHeroIds(e)
-local a=nil
-local b=0
-for _,d in ipairs(g)do
-if F.heroStars(e,d)<5 then
-b=b+1
-if not c[d]and not a then
-a=d
+local deck=F.teamHeroIds(data)
+local ordered,used={},{}
+local function addRole(role)
+for _,id in ipairs(deck) do
+if not used[id] and F.heroRole(id)==role then
+used[id]=true
+table.insert(ordered,id)
+return
 end
 end
 end
-if b==0 then
-F.setUpgradeStatus("dupe +5 done for team, auto stays on")
-if not F.waitWhile(60,"dupe5")then break end
-elseif not a then
-F.setUpgradeStatus("dupe +5 auto on, waiting for duplicate copies")
-c={}
-if not F.waitWhile(60,"dupe5")then break end
-else
-local d=F.heroStars(e,a)
-F.setUpgradeStatus("dupe "..a.." +"..d
-.."/5, applying duplicate")
-local l,h=F.invokeRemote("Level","dupe",a)
-local i,j=F.responseState(l,h)
+addRole("dps")
+addRole("support")
+addRole("healer")
+for _,id in ipairs(deck) do
+if not used[id] then used[id]=true table.insert(ordered,id) end
+end
+local remaining=0
+local progressed=false
+local blockedNotes={}
+for _,heroId in ipairs(ordered) do
+if not S.alive or not farm.dupe5 then break end
+local guard=0
+while S.alive and farm.dupe5 and guard<6 do
+guard=guard+1
+local cur=S.getData() or data
+local before=F.heroStars(cur,heroId)
+if before>=5 then break end
+remaining=remaining+1
+local _,heroName=F.heroRole(heroId)
+local copies,copyField=F.dupeCopiesLeft(cur,heroId)
+local copyText=copies~=nil and (", copies left "..copies.." ("..copyField..")") or ", copies not readable"
+F.setUpgradeStatus("dupe "..heroName.." +"..before.."/5, applying +1"..copyText)
+local ok,res=F.invokeRemote("Level","dupe",heroId)
 task.wait(1)
-local f=S.getData()
-local k=f and F.heroStars(f,a)or d
-if i and k>d then
-F.setUpgradeStatus("dupe "..a.." +"..k.."/5")
+local afterData=S.getData()
+local after=afterData and F.heroStars(afterData,heroId) or before
+local via="Level dupe"
+if after<=before then
+local teamUI=F.requireModule("Client.TeamUI")
+if teamUI and type(teamUI.ApplyDupe)=="function" then
+local ok2,res2=pcall(teamUI.ApplyDupe,heroId)
+task.wait(1)
+local afterData2=S.getData()
+local after2=afterData2 and F.heroStars(afterData2,heroId) or after
+if after2>after then
+after=after2
+via="TeamUI.ApplyDupe"
 else
-c[a]=true
-F.setUpgradeStatus("dupe "..a.." blocked: "..j)
+ok,res=ok2,res2
 end
-if not F.waitWhile(math.random(2,5),"dupe5")then break end
+end
+end
+if after>before then
+progressed=true
+local copiesAfter=F.dupeCopiesLeft(S.getData(),heroId)
+F.setUpgradeStatus("dupe "..heroName.." +"..before.." to +"..after.."/5 via "..via..(copiesAfter~=nil and (", copies left "..copiesAfter) or ""))
+if after>=5 then break end
+else
+local reason=F.dupeReason(ok,res,before,after)
+table.insert(blockedNotes,heroName.." +"..before.."/5 "..reason)
+F.setUpgradeStatus("dupe "..heroName.." +"..before.."/5 blocked, "..reason..copyText..", next hero, retry in 60s, toggle stays on")
+break
+end
+if not F.waitWhile(math.random(1,2),"dupe5") then break end
+end
+end
+if not S.alive or not farm.dupe5 then break end
+local check=S.getData()
+local left=0
+if check then
+for _,id in ipairs(ordered) do
+if F.heroStars(check,id)<5 then left=left+1 end
+end
+end
+if left==0 then
+F.setUpgradeStatus("dupe +5 done for team, auto stays on")
+if not F.waitWhile(60,"dupe5") then break end
+elseif not progressed then
+F.setUpgradeStatus("dupe +5 waiting: "..table.concat(blockedNotes,"; "):sub(1,180)..", retry in 60s, toggle stays on")
+if not F.waitWhile(60,"dupe5") then break end
+else
+if not F.waitWhile(math.random(1,2),"dupe5") then break end
 end
 end
 end
@@ -3637,6 +3974,17 @@ function F.startStoryOnce()
 local c=S.getData()
 local a=F.storyTargetStage(c)
 local d=F.storyDiffResolved(c)
+if farm.recommended or farm.priority then
+local why
+a,d,why=F.adaptStoryTarget(c)
+F.adapt().reason=why
+farm.storyDiffMode=tostring(d)
+farm.diff=d
+if UI.diffButton then UI.diffButton.Text="   "..d end
+F.adaptBegin("Story",a,d,c)
+farm.recActivity=F.adaptStatusText(c)
+F.setCardStatus("story",F.adaptStatusText(c))
+end
 local e,b=F.invokeRemote("Story","run",a,d)
 if e then
 F.refreshFarmStatus("story run stage "..a.." diff "..d
@@ -3858,21 +4206,21 @@ end)
 end
 F.priorityModes={
 {flag="secretBoss",label="Secret Boss",cooldown=45,action=function()F.startSecretOnce()end},
-{flag="worldBoss",label="World Boss",cooldown=240,action=function()F.startWorldBossOnce()end},
-{flag="guildBoss",label="Guild Boss",cooldown=300,action=function()F.startGuildOnce()end},
-{flag="elemRush",label="Elemental Rush",cooldown=180,action=function()F.startElemOnce()end},
-{flag="bossRush",label="Boss Rush",cooldown=180,action=function()F.startBossRushOnce()end},
+{flag="storyPriority",label="Story",cooldown=90,action=function()F.startStoryOnce()end},
 {flag="raid",label="Raid",cooldown=120,action=function()
 local b,a=F.inRaidNow()
 if not a then
 F.startRaidOnce()
 end
 end},
+{flag="worldBoss",label="World Boss",cooldown=240,action=function()F.startWorldBossOnce()end},
+{flag="guildBoss",label="Guild Boss",cooldown=300,action=function()F.startGuildOnce()end},
+{flag="elemRush",label="Elemental Rush",cooldown=180,action=function()F.startElemOnce()end},
+{flag="bossRush",label="Boss Rush",cooldown=180,action=function()F.startBossRushOnce()end},
 {flag="arena",label="Arena",cooldown=600,action=function()
 F.setCardStatus("arena","Arena closed, waiting")
 end},
 {flag="chapterRun",label="Chapter Speedrun",cooldown=150,action=function()F.startChapterOnce()end},
-{flag="storyPriority",label="Story",cooldown=150,action=function()F.startStoryOnce()end},
 }
 F.priorityLast={}
 function F.startPriorityLoop()
@@ -3888,17 +4236,27 @@ else
 local a=nil
 local secretOn=(farm.secretBoss or farm.recommended) and F.secretBossCheck(false)
 local recReady=true
-if farm.recommended then
-local _,_,_,rdy=F.recPhase(S.getData())
+local pdata=S.getData()
+F.adaptCheck(pdata)
+if farm.recommended or farm.priority then
+local _,_,_,_,rdy=F.recPhase(pdata)
 recReady=rdy
 end
+local pending=F.adapt().pending
 for _,b in ipairs(F.priorityModes)do
 local c=farm[b.flag]
 if b.flag=="storyPriority"then
 c=farm.storyMode~=false
 end
-if farm.recommended and not recReady and b.flag~="storyPriority" and b.flag~="secretBoss" then
+if (farm.recommended or farm.priority) and not recReady and b.flag~="storyPriority" and b.flag~="secretBoss" then
 c=false
+end
+if pending and b.flag~="secretBoss" then
+c=false
+end
+if recReady and b.flag=="storyPriority" and farm.recommended then
+local _,_,_,_,storyDone=F.storyProgress(pdata)
+if storyDone then c=false end
 end
 if secretOn and b.flag~="secretBoss" then
 c=false
@@ -3907,7 +4265,7 @@ if b.flag=="secretBoss" and not secretOn and not farm.secretBoss then
 c=false
 end
 local cd=b.cooldown
-if farm.recommended and not recReady and b.flag=="storyPriority" then cd=60 end
+if (farm.recommended or farm.priority) and not recReady and b.flag=="storyPriority" then cd=45 end
 local d=F.priorityLast[b.flag]or 0
 if c and os.clock()-d>=cd then
 a=b
@@ -3916,11 +4274,11 @@ end
 end
 if a then
 F.priorityLast[a.flag]=os.clock()
-F.setCardStatus("priority",a.flag=="secretBoss" and "SECRET BOSS ACTIVE priority" or ("Running "..a.label))
+F.setCardStatus("priority",a.flag=="secretBoss" and "SECRET BOSS ACTIVE priority" or (F.adaptStatusText(S.getData())))
 F.refreshFarmStatus("priority: "..a.label)
 pcall(a.action)
 else
-F.setCardStatus("priority",farm.recommended and not recReady and "Bootstrap: Story first, raid locked" or "Waiting for a ready mode")
+F.setCardStatus("priority",pending and ("In battle: "..F.adaptStatusText(pdata)) or F.adaptStatusText(pdata))
 end
 end
 if not F.waitWhile(math.random(20,40),"priority")then
@@ -4062,6 +4420,9 @@ local f,g=F.responseState(h,d)
 F.setCardStatus("recovery",f and"Revive token used, "
 ..(c-1).." left"or("Revive rejected: "..g))
 F.refreshFarmStatus("recovery revive token")
+elseif farm.retryDefeat and farm.recommended then
+F.setCardStatus("recovery","Defeat detected, adaptive mode drops difficulty and switches target")
+F.refreshFarmStatus("recovery adaptive switch, no same-fight retry")
 elseif farm.retryDefeat then
 local h,d=F.invokeRemote("Revive","again")
 local f,g=F.responseState(h,d)
@@ -4793,25 +5154,25 @@ UI.cardStatus.recommended.Size=UDim2.new(1,-36,0,66)
 S.toggleRowLabel(UI.recommendedCard,"Recommended AFK Preset",146)
 function F.recommendedStatus()
 if not farm.recommended then
-UI.cardStatus.recommended.Text="Off. One toggle: Phase 1 Bootstrap story and leveling, Phase 2 Raid Ready at 30000 power and lv40, Phase 3 Settle raid and summon."
+UI.cardStatus.recommended.Text="Off. One toggle: Secret Boss top, Story completion first, raid after story done or 45000 power and min lv60. Death drops difficulty and farms easier target."
 return
 end
 local data=S.getData()
 local gems=data and tonumber(data.gems) or 0
 local phase,power,minLv,avgLv,ready,reason=F.recPhase(data)
-local activity=farm.secretActive and "SECRET BOSS ACTIVE priority" or (farm.recActivity or "checking")
+local activity=farm.secretActive and "SECRET BOSS ACTIVE priority" or F.adaptStatusText(data)
 local nextStep
 local backoffLeft=math.ceil((farm.recBackoffUntil or 0)-os.clock())
 if backoffLeft>0 then
-nextStep="raid retry in "..math.ceil(backoffLeft/60).." min after defeat, back to story"
+nextStep="raid retry in "..math.ceil(backoffLeft/60).." min after defeat, story farm easier target"
 elseif not ready then
-nextStep="raid locked, unlock at 30000 power and min lv40 ("..reason..")"
+nextStep="finish story first ("..reason..")"
 elseif phase=="Phase 3 Settle" then
 nextStep="raid loop, summon x50 at 5000 gems"
 else
-nextStep="start Raid Arsenal Normal, first win settles account"
+nextStep="raid easy to hard, 3 wins scale up, death scales down"
 end
-UI.cardStatus.recommended.Text=phase.." | power "..power.."/30000 | lv min "..minLv.." avg "..avgLv.." | Now: "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | Taiyaki manual +10% gems"
+UI.cardStatus.recommended.Text=phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | Taiyaki manual +10% gems"
 end
 function F.gemsReady(data)
 return data and (tonumber(data.gems) or 0)>=5000
@@ -4825,19 +5186,26 @@ farm.recSettled=(farm.recLastWins or 0)>0
 farm.recBackoffUntil=0
 farm.recFails=0
 farm.recWasInRaid=false
-farm.recActivity="leveling team to 60/80 with XP scrolls first, story bootstrap"
+farm.adapt=nil
+F.adapt()
+farm.recActivity="Story first, leveling team to 60/80 with XP scrolls, raid locked until story done or 45000 power min lv60"
 end
 farm.battle=state
 if UI.battleToggle then UI.battleToggle.set(state) end
 F.fireSetting("auto",state)
 farm.storyPlan="Progress"
-F.applyStoryMode(state and true or false,true)
+farm.storyMode=state and true or false
+if UI.storyModeButton then UI.storyModeButton.Text=state and "   Next" or "   Off" end
+F.fireSetting("storyAuto",false)
 farm.raid=state
 if UI.raidToggle then UI.raidToggle.set(state) end
-F.fireSetting("raidAuto",state)
+F.fireSetting("raidAuto",false)
 if state then
 farm.raidBoss="raid_gun"
 farm.raidDiff=1
+farm.storyDiffMode="1"
+farm.diff=1
+if UI.diffButton then UI.diffButton.Text="   1" end
 farm.bannerIndex=1
 farm.gemFloor=0
 if UI.raidBossButton then UI.raidBossButton.Text="   raid_gun" end
@@ -4907,41 +5275,21 @@ F.refreshFarmStatus("recommended: raid win recorded, Phase 3 Settle")
 end
 farm.recLastWins=wins
 local readable,inRaid=F.inRaidNow()
-local fell=false
-pcall(function()
-local pg=game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
-if pg then
-for _,obj in ipairs(pg:GetDescendants()) do
-if obj:IsA("TextLabel") and obj.Visible and string.find(string.upper(obj.Text or ""),"YOUR TEAM FELL",1,true) then
-fell=true
-break
-end
-end
-end
-end)
 F.secretBossCheck(false)
-local phase,_,_,_,ready=F.recPhase(data)
-if fell and not farm.recFellCounted then
-farm.recFellCounted=true
-farm.recFails=farm.recFails+1
-farm.recBackoffUntil=os.clock()+600
-farm.recActivity="team fell in raid, back to bootstrap"
-F.refreshFarmStatus("recommended: raid defeat, raid backoff 10 min, story and leveling")
-pcall(function() F.invokeRemote("Revive","giveup") end)
-elseif farm.recWasInRaid and readable and not inRaid and farm.recWinsAtRaid~=nil and wins<=farm.recWinsAtRaid and not fell then
-farm.recFails=farm.recFails+1
-farm.recBackoffUntil=os.clock()+600
-farm.recWinsAtRaid=nil
-farm.recActivity="raid ended without win, back to bootstrap"
-F.refreshFarmStatus("recommended: raid no win, raid backoff 10 min, story and leveling")
+F.adaptCheck(data)
+local phase,_,_,_,_,ready=F.recPhase(data)
+if farm.secretActive then
+farm.recActivity="SECRET BOSS ACTIVE priority"
+elseif F.adapt().pending then
+farm.recActivity=F.adaptStatusText(data)
 elseif not ready then
-farm.recActivity=farm.levelActivity or "Story Progress, equip best, waiting XP scrolls"
+farm.recActivity=(farm.levelActivity or "leveling team").." | "..F.adaptStatusText(data)
 elseif inRaid then
-farm.recActivity="Raid Arsenal Normal in progress"
+farm.recActivity="Raid in progress | "..F.adaptStatusText(data)
 elseif F.gemsReady(data) then
-farm.recActivity="summon x50 ready"
+farm.recActivity="summon x50 ready | "..F.adaptStatusText(data)
 else
-farm.recActivity="Raid Arsenal Normal loop"
+farm.recActivity=F.adaptStatusText(data)
 end
 farm.recWasInRaid=inRaid
 F.recommendedStatus()
@@ -4956,7 +5304,7 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Phased recipe: Phase 1 Bootstrap story, leveling, equip best, no raid. Phase 2 Raid Ready at 30000 power and min lv40, Arsenal Horror Normal. Phase 3 Settle after first raid win. Defeat backs raid off 10 min. role team and gear, level 80 awaken, dupe +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Summon spends 5000 gems per pull. Eat Taiyaki manually, food use pathway not verified.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story easy to hard. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe +5, gear +5, crests, claim, hatch, anti AFK, summon x50 standard. Eat Taiyaki manually.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
