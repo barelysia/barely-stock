@@ -85,6 +85,7 @@ end
 
 local function label(parent, text, size, pos, fontSize, color, bold, align)
 	return new("TextLabel", {
+		Active = false,
 		BackgroundTransparency = 1,
 		Size = size,
 		Position = pos,
@@ -158,6 +159,87 @@ local function statusBlock(parent, y)
 	return value
 end
 
+-- Real dropdown popup shared by every option field. The overlay is
+-- created once the ScreenGui exists; fields only call openDropdown.
+local dropdownOverlay = nil
+local dropdownPanel = nil
+local dropdownList = nil
+
+local function closeDropdown()
+	if dropdownOverlay then
+		dropdownOverlay.Visible = false
+	end
+	if dropdownPanel then
+		dropdownPanel.Visible = false
+	end
+end
+
+local function openDropdown(anchor, options, currentLabel, onPick)
+	if not dropdownOverlay or not dropdownPanel or not dropdownList then
+		return
+	end
+	for _, child in ipairs(dropdownList:GetChildren()) do
+		if child:IsA("TextButton") then
+			child:Destroy()
+		end
+	end
+	local rowHeight = 40
+	local panelHeight = math.min(#options * rowHeight, 240)
+	local anchorPos = anchor.AbsolutePosition
+	local anchorSize = anchor.AbsoluteSize
+	local guiSize = dropdownOverlay.AbsoluteSize
+	local x = math.max(8, math.min(anchorPos.X, guiSize.X - anchorSize.X - 8))
+	local y = anchorPos.Y + anchorSize.Y + 4
+	if y + panelHeight > guiSize.Y - 8 then
+		y = math.max(8, anchorPos.Y - panelHeight - 4)
+	end
+	dropdownPanel.Size = UDim2.new(0, anchorSize.X, 0, panelHeight)
+	dropdownPanel.Position = UDim2.new(0, x, 0, y)
+	for index, optionLabel in ipairs(options) do
+		local selected = optionLabel == currentLabel
+		local row = new("TextButton", {
+			BackgroundColor3 = selected and C.cardAlt or C.card,
+			BorderSizePixel = 0,
+			Size = UDim2.new(1, 0, 0, rowHeight),
+			Text = "   " .. optionLabel .. (selected and "   (selected)" or ""),
+			TextSize = 14,
+			TextColor3 = selected and C.accent or C.text,
+			Font = selected and Enum.Font.GothamBold or Enum.Font.Gotham,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			AutoButtonColor = true,
+			ZIndex = 92,
+			LayoutOrder = index,
+		}, dropdownList)
+		connect(row.MouseButton1Click, function()
+			closeDropdown()
+			if onPick then
+				onPick(index, optionLabel)
+			end
+		end)
+	end
+	dropdownList.CanvasPosition = Vector2.new(0, 0)
+	dropdownOverlay.Visible = true
+	dropdownPanel.Visible = true
+end
+
+-- Bind an option field button to the dropdown. optionsProvider and
+-- currentProvider are functions so dynamic lists stay fresh.
+local function bindDropdown(btn, optionsProvider, currentProvider, onPick)
+	connect(btn.MouseButton1Click, function()
+		local options = optionsProvider()
+		if type(options) ~= "table" or #options == 0 then
+			return
+		end
+		openDropdown(btn, options, currentProvider(), function(index, optionLabel)
+			btn.Text = "   " .. optionLabel
+			if onPick then
+				onPick(index, optionLabel)
+			end
+		end)
+	end)
+end
+
 local function field(parent, caption, value, y)
 	label(parent, caption, UDim2.new(1, -36, 0, 18),
 		UDim2.new(0, 18, 0, y), 13, C.text, false)
@@ -207,9 +289,11 @@ local function toggle(parent, pos, initial, onChanged)
 		AnchorPoint = Vector2.new(1, 0.5),
 		Text = "",
 		AutoButtonColor = false,
+		ZIndex = 5,
 	}, parent)
 	corner(track, 17)
 	local knob = new("Frame", {
+		Active = false,
 		BackgroundColor3 = C.knobOff,
 		BorderSizePixel = 0,
 		Size = UDim2.new(0, 28, 0, 28),
@@ -772,6 +856,43 @@ local gui = new("ScreenGui", {
 	DisplayOrder = 50,
 }, guiParent)
 
+dropdownOverlay = new("TextButton", {
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, 0, 1, 0),
+	Position = UDim2.new(0, 0, 0, 0),
+	Text = "",
+	AutoButtonColor = false,
+	Visible = false,
+	ZIndex = 90,
+}, gui)
+connect(dropdownOverlay.MouseButton1Click, closeDropdown)
+dropdownPanel = new("Frame", {
+	BackgroundColor3 = C.card,
+	BorderSizePixel = 0,
+	Size = UDim2.new(0, 220, 0, 160),
+	Position = UDim2.new(0, 0, 0, 0),
+	Visible = false,
+	ZIndex = 91,
+	ClipsDescendants = true,
+}, gui)
+corner(dropdownPanel, 10)
+stroke(dropdownPanel)
+dropdownList = new("ScrollingFrame", {
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, 0, 1, 0),
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = C.toggleOff,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	ZIndex = 91,
+}, dropdownPanel)
+new("UIListLayout", {
+	Padding = UDim.new(0, 0),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, dropdownList)
+
 local window = new("Frame", {
 	BackgroundColor3 = C.window,
 	BorderSizePixel = 0,
@@ -838,6 +959,7 @@ local tabButtons = {}
 local activeTab = "Home"
 
 local function showTab(name)
+	closeDropdown()
 	activeTab = name
 	pageTitle.Text = name
 	for tabName, page in pairs(pages) do
@@ -1500,6 +1622,8 @@ local rankedHeroes, teamSize
 local farmLastRaidAttempt = 0
 
 local cardStatus = {}
+local equipDetail = ""
+local upgradeDetail = ""
 local farmCard = card(farmLeft, UDim2.new(1, 0, 0, 238), UDim2.new(0, 0, 0, 0))
 farmCard.LayoutOrder = 1
 cardHeader(farmCard, "Master")
@@ -1577,14 +1701,22 @@ local function refreshFarmStatus(action)
 		if farm.bestHeroes then table.insert(parts, "Heroes") end
 		if farm.bestPet then table.insert(parts, "Pet") end
 		if farm.bestGear then table.insert(parts, "Gear") end
-		cardStatus.equip.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		local text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		if equipDetail ~= "" then
+			text = text .. " | " .. equipDetail
+		end
+		cardStatus.equip.Text = text
 	end
 	if cardStatus.upgrades then
 		local parts = {}
 		if farm.level80 then table.insert(parts, "Level 80") end
 		if farm.dupe5 then table.insert(parts, "Dupe +5") end
 		if farm.gear5 then table.insert(parts, "Gear +5") end
-		cardStatus.upgrades.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		local text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		if upgradeDetail ~= "" then
+			text = text .. " | " .. upgradeDetail
+		end
+		cardStatus.upgrades.Text = text
 	end
 	if cardStatus.priority then
 		cardStatus.priority.Text = farm.priority and "First ready mode wins" or "Off"
@@ -1637,6 +1769,16 @@ local function refreshFarmStatus(action)
 		if farm.afk then table.insert(parts, "Anti AFK") end
 		cardStatus.session.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
+end
+
+local function setUpgradeStatus(text)
+	upgradeDetail = text
+	refreshFarmStatus(text)
+end
+
+local function setEquipStatus(text)
+	equipDetail = text
+	refreshFarmStatus(text)
 end
 
 local function getRemote(name)
@@ -2278,36 +2420,41 @@ local function equipBestPet(manual)
 	farmBusy.pet = false
 end
 
+-- Gear verified by discovery: data.gear is keyed by instance id
+-- (like g12), item { t = piece type, l = level, r = rarity,
+-- s = stats }. Slots are generic 1 and 2, each hero holds 2 gear.
 local function gearEntries(data)
 	local entries = {}
 	if not data or type(data.gear) ~= "table" then
 		return entries
 	end
 	local Equip = requireModule("Shared.Equip")
-	for key, item in pairs(data.gear) do
+	for instanceId, item in pairs(data.gear) do
 		if type(item) == "table" then
-			local id = item.id or key
-			local value = 0
-			if Equip then
-				for _, fnName in ipairs({ "Value", "Power", "Grade" }) do
-					if type(Equip[fnName]) == "function" then
-						local ok, result = pcall(Equip[fnName], item)
-						if ok and type(result) == "number" then
-							value = math.max(value, result)
-						end
+			local statSum = 0
+			if type(item.s) == "table" then
+				for _, value in pairs(item.s) do
+					if type(value) == "number" then
+						statSum = statSum + value
 					end
 				end
-				if type(Equip.PowerOf) == "table" and type(Equip.PowerOf[id]) == "number" then
-					value = math.max(value, Equip.PowerOf[id])
+			end
+			local name = tostring(item.t or instanceId)
+			if Equip and type(Equip.Def) == "function" and item.t then
+				local ok, def = pcall(Equip.Def, item.t)
+				if ok and type(def) == "table" and type(def.name) == "string" then
+					name = def.name
 				end
 			end
 			table.insert(entries, {
-				id = id,
-				key = key,
+				id = instanceId,
+				key = instanceId,
 				item = item,
-				rarity = rarityValue(item.r or item.rarity),
-				level = tonumber(item.l or item.level or item.plus) or 0,
-				value = value,
+				piece = item.t,
+				name = name,
+				rarity = rarityValue(item.r),
+				level = tonumber(item.l) or 0,
+				value = statSum,
 			})
 		end
 	end
@@ -2326,81 +2473,35 @@ local function gearEntries(data)
 	return entries
 end
 
-local function gearSlot(entry)
-	local item = entry.item
-	for _, field in ipairs({ "slot", "type", "kind", "category", "part" }) do
-		if item[field] ~= nil then
-			return item[field]
-		end
-	end
-	local Equip = requireModule("Shared.Equip")
-	if not Equip then
-		return nil
-	end
-	local candidates = {}
-	if type(Equip.Def) == "function" then
-		table.insert(candidates, entry.id)
-		table.insert(candidates, item)
-		table.insert(candidates, item.k)
-		table.insert(candidates, item.key)
-		table.insert(candidates, item.def)
-		table.insert(candidates, item.piece)
-		for _, candidate in ipairs(candidates) do
-			if candidate ~= nil then
-				local ok, def = pcall(Equip.Def, candidate)
-				if ok and type(def) == "table" then
-					for _, field in ipairs({ "slot", "type", "kind", "category", "part" }) do
-						if def[field] ~= nil then
-							return def[field]
-						end
-					end
-				end
-			end
-		end
-	end
-	if type(Equip.Defs) == "table" then
-		for _, candidate in ipairs({ entry.id, item.k, item.key, item.def, item.piece }) do
-			local def = candidate ~= nil and Equip.Defs[candidate] or nil
-			if type(def) == "table" then
-				for _, field in ipairs({ "slot", "type", "kind", "category", "part" }) do
-					if def[field] ~= nil then
-						return def[field]
-					end
-				end
-			end
-		end
-	end
-	return nil
-end
-
-local function equippedGearIds(data, entries)
-	local known = {}
-	for _, entry in ipairs(entries) do
-		known[tostring(entry.id)] = true
-		known[tostring(entry.key)] = true
-	end
-	local found = {}
+-- Worn gear for one hero: returns slot-to-instance map plus a set of
+-- worn instance ids. Shape is parsed defensively.
+local function wornGear(data, heroId)
+	local bySlot = {}
+	local wornSet = {}
 	local readable = false
-	local function scan(value, depth)
-		if depth > 5 then
-			return
-		end
-		if type(value) == "string" or type(value) == "number" then
-			if known[tostring(value)] then
-				found[tostring(value)] = true
-				readable = true
-			end
-		elseif type(value) == "table" then
-			for k, v in pairs(value) do
-				scan(k, depth + 1)
-				scan(v, depth + 1)
+	local Equip = requireModule("Shared.Equip")
+	if Equip and type(Equip.Worn) == "function" then
+		local ok, worn = pcall(Equip.Worn, data, heroId)
+		if ok and type(worn) == "table" then
+			readable = true
+			for key, value in pairs(worn) do
+				local instanceId = nil
+				if type(value) == "string" or type(value) == "number" then
+					instanceId = value
+				elseif type(value) == "table" then
+					instanceId = value.id or value.instanceId or value.key
+				end
+				if instanceId ~= nil then
+					wornSet[tostring(instanceId)] = true
+					local slot = tonumber(key)
+					if slot then
+						bySlot[slot] = tostring(instanceId)
+					end
+				end
 			end
 		end
 	end
-	if data and type(data.equip) == "table" then
-		scan(data.equip, 1)
-	end
-	return found, readable
+	return bySlot, wornSet, readable
 end
 
 local gearRejected = {}
@@ -2413,84 +2514,91 @@ local function equipBestGear(manual)
 	local data = getData()
 	local entries = gearEntries(data)
 	if #entries == 0 then
-		refreshFarmStatus("best gear: no gear readable")
+		setEquipStatus("best gear: no gear in bag readable")
 		farmBusy.gear = false
 		return
 	end
-	local heroes = rankedHeroes(data)
-	local size = math.min(teamSize(data), #heroes)
-	if size == 0 then
-		refreshFarmStatus("best gear: no team heroes readable")
-		farmBusy.gear = false
-		return
-	end
-	local bySlot = {}
-	local slotOrder = {}
-	local unknown = 0
-	for _, entry in ipairs(entries) do
-		local slot = gearSlot(entry)
-		entry.slot = slot
-		if slot == nil then
-			unknown = unknown + 1
-		else
-			local slotKey = tostring(slot)
-			if not bySlot[slotKey] then
-				bySlot[slotKey] = { slot = slot, pieces = {} }
-				table.insert(slotOrder, slotKey)
-			end
-			table.insert(bySlot[slotKey].pieces, entry)
+	local heroes = {}
+	if type(data.team) == "table" and #data.team > 0 then
+		for _, heroId in ipairs(data.team) do
+			table.insert(heroes, heroId)
+		end
+	else
+		local ranked = rankedHeroes(data)
+		for i = 1, math.min(teamSize(data), #ranked) do
+			table.insert(heroes, ranked[i].id)
 		end
 	end
-	if #slotOrder == 0 then
-		refreshFarmStatus("best gear: slot unknown for all " .. unknown .. " pieces, skipped")
+	if #heroes == 0 then
+		setEquipStatus("best gear: no team heroes readable")
 		farmBusy.gear = false
 		return
 	end
-	table.sort(slotOrder)
+	local pool = {}
+	for _, entry in ipairs(entries) do
+		if not gearRejected[tostring(entry.id)] then
+			table.insert(pool, entry)
+		end
+	end
+	-- Top 2 pieces per hero, strongest hero (team order) first.
 	local plan = {}
-	for _, slotKey in ipairs(slotOrder) do
-		local group = bySlot[slotKey]
-		for i = 1, math.min(size, #group.pieces) do
-			local entry = group.pieces[i]
-			if not gearRejected[tostring(entry.id)] then
-				table.insert(plan, { hero = heroes[i].id, slot = group.slot, entry = entry })
+	local cursor = 1
+	for _, heroId in ipairs(heroes) do
+		for slot = 1, 2 do
+			local entry = pool[cursor]
+			if entry then
+				table.insert(plan, { hero = heroId, slot = slot, entry = entry })
+				cursor = cursor + 1
 			end
 		end
 	end
 	local signatureParts = {}
 	for _, step in ipairs(plan) do
-		table.insert(signatureParts, step.hero .. ":" .. tostring(step.slot) .. ":" .. tostring(step.entry.id))
+		table.insert(signatureParts,
+			step.hero .. ":" .. step.slot .. ":" .. tostring(step.entry.id))
 	end
 	local signature = table.concat(signatureParts, "|")
-	local equipped, readable = equippedGearIds(data, entries)
 	if not manual and signature == lastGearSignature then
-		refreshFarmStatus("best gear already set")
+		setEquipStatus("best gear already set, 2 per hero")
 		farmBusy.gear = false
 		return
 	end
 	local acted, skipped, failed = 0, 0, 0
+	local heroNotes = {}
 	for _, step in ipairs(plan) do
-		if readable and equipped[tostring(step.entry.id)] then
+		local bySlot, wornSet = wornGear(getData() or data, step.hero)
+		if bySlot[step.slot] == tostring(step.entry.id)
+			or wornSet[tostring(step.entry.id)] then
 			skipped = skipped + 1
 		else
-			local ok, result = invokeRemote("Gear", "equip", step.hero, step.slot, step.entry.id)
+			local ok, result = invokeRemote("Gear", "equip",
+				step.hero, step.slot, step.entry.id)
 			local good, note = responseState(ok, result)
 			if good then
 				acted = acted + 1
-				refreshFarmStatus("gear equipped " .. tostring(step.entry.id)
-					.. " on " .. step.hero .. " slot " .. tostring(step.slot))
+				heroNotes[step.hero] = (heroNotes[step.hero] or step.hero .. ": ")
+					.. step.entry.name .. " +" .. step.entry.level .. ", "
+				setEquipStatus("gear " .. step.entry.name .. " +" .. step.entry.level
+					.. " on " .. step.hero .. " slot " .. step.slot)
 			else
 				failed = failed + 1
 				gearRejected[tostring(step.entry.id)] = true
-				refreshFarmStatus("gear equip rejected " .. tostring(step.entry.id) .. ": " .. note)
+				setEquipStatus("gear equip rejected " .. step.entry.name
+					.. " on " .. step.hero .. ": " .. note)
 			end
 			task.wait(0.5 + math.random() * 0.8)
 		end
 	end
 	lastGearSignature = signature
-	refreshFarmStatus("best gear done: " .. acted .. " equipped, "
-		.. skipped .. " already worn, " .. failed .. " rejected, "
-		.. unknown .. " unknown slot")
+	local summary = {}
+	for _, heroId in ipairs(heroes) do
+		if heroNotes[heroId] then
+			table.insert(summary, (heroNotes[heroId]:gsub(", $", "")))
+		end
+	end
+	setEquipStatus("best gear done: " .. acted .. " equipped, "
+		.. skipped .. " already worn, " .. failed .. " rejected"
+		.. (#summary > 0 and (" | " .. table.concat(summary, " | ")) or ""))
 	farmBusy.gear = false
 end
 
@@ -2510,14 +2618,22 @@ local function startEquipLoop(flagName, action)
 	end)
 end
 
-local function stopUpgradeToggle(flagName, toggleObj, note)
-	farm[flagName] = false
-	if toggleObj then
-		toggleObj.set(false)
+-- Upgrade loops never flip their own toggle off. When done, blocked,
+-- or out of materials they report in the Upgrades card status and
+-- recheck later, so the toggle visibly stays ON while auto is armed.
+local function teamHeroIds(data)
+	local heroes = {}
+	if data and type(data.team) == "table" and #data.team > 0 then
+		for _, heroId in ipairs(data.team) do
+			table.insert(heroes, heroId)
+		end
+	else
+		local ranked = rankedHeroes(data)
+		for i = 1, math.min(teamSize(data), #ranked) do
+			table.insert(heroes, ranked[i].id)
+		end
 	end
-	if note then
-		refreshFarmStatus(note)
-	end
+	return heroes
 end
 
 local function startLevel80Loop()
@@ -2527,92 +2643,118 @@ local function startLevel80Loop()
 	farmLoops.level80 = true
 	task.spawn(function()
 		local errors = 0
+		local evolveBlocked = {}
 		while alive and farm.level80 do
 			local data = getData()
 			if not data then
-				refreshFarmStatus("level 80 waiting for data")
+				setUpgradeStatus("level 80 auto on, waiting for data")
 				if not waitWhile(10, "level80") then break end
 			else
-				local heroes = {}
-				if type(data.team) == "table" and #data.team > 0 then
-					for _, heroId in ipairs(data.team) do
-						table.insert(heroes, heroId)
-					end
-				else
-					local ranked = rankedHeroes(data)
-					for i = 1, math.min(teamSize(data), #ranked) do
-						table.insert(heroes, ranked[i].id)
-					end
-				end
+				local heroes = teamHeroIds(data)
 				local target = nil
+				local remaining = 0
 				for _, heroId in ipairs(heroes) do
 					if heroLevel(data, heroId) < 80 then
-						target = heroId
-						break
-					end
-				end
-				if not target then
-					stopUpgradeToggle("level80", level80Toggle, "level 80 done for team")
-					break
-				end
-				local scrolls = type(data.scrolls) == "table" and data.scrolls or {}
-				local scrollId = nil
-				for _, id in ipairs({ "l", "m", "s" }) do
-					if (tonumber(scrolls[id]) or 0) > 0 then
-						scrollId = id
-						break
-					end
-				end
-				if not scrollId then
-					stopUpgradeToggle("level80", level80Toggle, "level 80 stopped, no scrolls left")
-					break
-				end
-				local level = heroLevel(data, target)
-				local count = 5
-				pcall(function()
-					local Balance = requireModule("Shared.Balance")
-					local xpEach = Balance and type(Balance.ScrollById) == "table"
-						and Balance.ScrollById[scrollId]
-						and tonumber(Balance.ScrollById[scrollId].xp) or nil
-					local needed = nil
-					if Balance and type(Balance.XpToNext) == "function" then
-						local okA, a = pcall(Balance.XpToNext, level)
-						if okA and type(a) == "number" then
-							needed = a
-						else
-							local okB, b = pcall(Balance.XpToNext, target, level)
-							if okB and type(b) == "number" then
-								needed = b
-							end
+						remaining = remaining + 1
+						if not evolveBlocked[heroId] and not target then
+							target = heroId
 						end
 					end
-					if xpEach and xpEach > 0 and needed and needed > 0 then
-						count = math.ceil(needed / xpEach)
-					end
-				end)
-				count = math.max(1, math.min(count, tonumber(scrolls[scrollId]) or 1, 50))
-				local ok, result = invokeRemote("Level", "scroll", target, scrollId, count)
-				local good, note = responseState(ok, result)
-				task.wait(1)
-				local after = getData()
-				local newLevel = after and heroLevel(after, target) or level
-				local left = after and type(after.scrolls) == "table"
-					and tostring(after.scrolls.s or 0) .. "/" .. tostring(after.scrolls.m or 0)
-						.. "/" .. tostring(after.scrolls.l or 0) or "?"
-				if good and newLevel > level then
-					errors = 0
-					refreshFarmStatus("level " .. target .. " " .. level .. " to "
-						.. newLevel .. "/80, scrolls s/m/l " .. left)
+				end
+				if remaining == 0 then
+					setUpgradeStatus("level 80 done for team, auto stays on")
+					if not waitWhile(60, "level80") then break end
+				elseif not target then
+					setUpgradeStatus("level 80 waiting, awaken rejected for remaining heroes")
+					evolveBlocked = {}
+					if not waitWhile(60, "level80") then break end
 				else
-					errors = errors + 1
-					refreshFarmStatus("level " .. target .. " failed (" .. errors
-						.. "/3): " .. note)
-					if errors >= 3 then
-						stopUpgradeToggle("level80", level80Toggle, "level 80 stopped after 3 errors")
-						break
+					local level = heroLevel(data, target)
+					local awakened = type(data.evo) == "table"
+						and data.evo[target] == true
+					if level >= 60 and not awakened then
+						-- Level cap is 60 until awakened, awaken first.
+						setUpgradeStatus("awakening " .. target .. " at level " .. level)
+						local ok, result = invokeRemote("Evolve", target)
+						local good, note = responseState(ok, result)
+						task.wait(1)
+						local after = getData()
+						local nowAwakened = after and type(after.evo) == "table"
+							and after.evo[target] == true
+						if nowAwakened then
+							errors = 0
+							setUpgradeStatus(target .. " awakened, leveling to 80")
+						else
+							evolveBlocked[target] = true
+							setUpgradeStatus("awaken " .. target .. " rejected: "
+								.. (good and "not awakened yet" or note))
+						end
+						if not waitWhile(math.random(2, 5), "level80") then break end
+					else
+						local scrolls = type(data.scrolls) == "table" and data.scrolls or {}
+						local scrollId = nil
+						for _, id in ipairs({ "l", "m", "s" }) do
+							if (tonumber(scrolls[id]) or 0) > 0 then
+								scrollId = id
+								break
+							end
+						end
+						if not scrollId then
+							setUpgradeStatus("level 80 auto on, no scrolls left, rechecking")
+							if not waitWhile(60, "level80") then break end
+						else
+							local count = 5
+							pcall(function()
+								local Balance = requireModule("Shared.Balance")
+								local xpEach = Balance and type(Balance.ScrollById) == "table"
+									and Balance.ScrollById[scrollId]
+									and tonumber(Balance.ScrollById[scrollId].xp) or nil
+								local needed = nil
+								if Balance and type(Balance.XpToNext) == "function" then
+									local okA, a = pcall(Balance.XpToNext, level)
+									if okA and type(a) == "number" then
+										needed = a
+									else
+										local okB, b = pcall(Balance.XpToNext, target, level)
+										if okB and type(b) == "number" then
+											needed = b
+										end
+									end
+								end
+								if xpEach and xpEach > 0 and needed and needed > 0 then
+									count = math.ceil(needed / xpEach)
+								end
+							end)
+							count = math.max(1, math.min(count,
+								tonumber(scrolls[scrollId]) or 1, 50))
+							local ok, result = invokeRemote("Level", "scroll",
+								target, scrollId, count)
+							local good, note = responseState(ok, result)
+							task.wait(1)
+							local after = getData()
+							local newLevel = after and heroLevel(after, target) or level
+							local left = after and type(after.scrolls) == "table"
+								and tostring(after.scrolls.s or 0) .. "/"
+									.. tostring(after.scrolls.m or 0) .. "/"
+									.. tostring(after.scrolls.l or 0) or "?"
+							if good and newLevel > level then
+								errors = 0
+								setUpgradeStatus("level " .. target .. " " .. level
+									.. " to " .. newLevel .. "/80, scrolls s/m/l " .. left)
+							else
+								errors = errors + 1
+								setUpgradeStatus("level " .. target .. " failed ("
+									.. errors .. "/3): " .. note)
+								if errors >= 3 then
+									errors = 0
+									setUpgradeStatus("level 80 pausing after errors, auto stays on")
+									if not waitWhile(60, "level80") then break end
+								end
+							end
+							if not waitWhile(math.random(2, 5), "level80") then break end
+						end
 					end
 				end
-				if not waitWhile(math.random(2, 5), "level80") then break end
 			end
 		end
 		farmLoops.level80 = false
@@ -2629,20 +2771,10 @@ local function startDupe5Loop()
 		while alive and farm.dupe5 do
 			local data = getData()
 			if not data then
-				refreshFarmStatus("dupe +5 waiting for data")
+				setUpgradeStatus("dupe +5 auto on, waiting for data")
 				if not waitWhile(10, "dupe5") then break end
 			else
-				local heroes = {}
-				if type(data.team) == "table" and #data.team > 0 then
-					for _, heroId in ipairs(data.team) do
-						table.insert(heroes, heroId)
-					end
-				else
-					local ranked = rankedHeroes(data)
-					for i = 1, math.min(teamSize(data), #ranked) do
-						table.insert(heroes, ranked[i].id)
-					end
-				end
+				local heroes = teamHeroIds(data)
 				local target = nil
 				local remaining = 0
 				for _, heroId in ipairs(heroes) do
@@ -2654,27 +2786,29 @@ local function startDupe5Loop()
 					end
 				end
 				if remaining == 0 then
-					stopUpgradeToggle("dupe5", dupe5Toggle, "dupe +5 done for team")
-					break
-				end
-				if not target then
-					stopUpgradeToggle("dupe5", dupe5Toggle,
-						"dupe +5 stopped, no duplicate copies for remaining heroes")
-					break
-				end
-				local before = heroStars(data, target)
-				local ok, result = invokeRemote("Level", "dupe", target)
-				local good, note = responseState(ok, result)
-				task.wait(1)
-				local after = getData()
-				local now = after and heroStars(after, target) or before
-				if good and now > before then
-					refreshFarmStatus("dupe " .. target .. " +" .. now .. "/5")
+					setUpgradeStatus("dupe +5 done for team, auto stays on")
+					if not waitWhile(60, "dupe5") then break end
+				elseif not target then
+					setUpgradeStatus("dupe +5 auto on, waiting for duplicate copies")
+					blocked = {}
+					if not waitWhile(60, "dupe5") then break end
 				else
-					blocked[target] = true
-					refreshFarmStatus("dupe " .. target .. " stopped: " .. note)
+					local before = heroStars(data, target)
+					setUpgradeStatus("dupe " .. target .. " +" .. before
+						.. "/5, applying duplicate")
+					local ok, result = invokeRemote("Level", "dupe", target)
+					local good, note = responseState(ok, result)
+					task.wait(1)
+					local after = getData()
+					local now = after and heroStars(after, target) or before
+					if good and now > before then
+						setUpgradeStatus("dupe " .. target .. " +" .. now .. "/5")
+					else
+						blocked[target] = true
+						setUpgradeStatus("dupe " .. target .. " blocked: " .. note)
+					end
+					if not waitWhile(math.random(2, 5), "dupe5") then break end
 				end
-				if not waitWhile(math.random(2, 5), "dupe5") then break end
 			end
 		end
 		farmLoops.dupe5 = false
@@ -2692,66 +2826,79 @@ local function startGear5Loop()
 			local data = getData()
 			local entries = gearEntries(data)
 			if #entries == 0 then
-				stopUpgradeToggle("gear5", gear5Toggle, "gear +5 stopped, no gear readable")
-				break
-			end
-			local equipped, readable = equippedGearIds(data, entries)
-			local candidates = {}
-			if readable then
-				for _, entry in ipairs(entries) do
-					if equipped[tostring(entry.id)] or equipped[tostring(entry.key)] then
-						table.insert(candidates, entry)
-					end
-				end
-			end
-			if #candidates == 0 then
-				candidates = entries
-			end
-			local target = nil
-			local remaining = 0
-			for _, entry in ipairs(candidates) do
-				if entry.level < 5 then
-					remaining = remaining + 1
-					if not blocked[tostring(entry.id)] and not target then
-						target = entry
-					end
-				end
-			end
-			if remaining == 0 then
-				stopUpgradeToggle("gear5", gear5Toggle, "gear +5 done for best gear")
-				break
-			end
-			if not target then
-				stopUpgradeToggle("gear5", gear5Toggle,
-					"gear +5 stopped, upgrades rejected or funds missing")
-				break
-			end
-			local ok, result = invokeRemote("Gear", "upgrade", target.id)
-			local good, note = responseState(ok, result)
-			task.wait(1)
-			local afterEntries = gearEntries(getData())
-			local newLevel = target.level
-			for _, entry in ipairs(afterEntries) do
-				if tostring(entry.id) == tostring(target.id) then
-					newLevel = entry.level
-					break
-				end
-			end
-			if good and newLevel > target.level then
-				refreshFarmStatus("gear " .. tostring(target.id)
-					.. " +" .. newLevel .. "/5")
+				setUpgradeStatus("gear +5 auto on, no gear readable, rechecking")
+				if not waitWhile(60, "gear5") then break end
 			else
-				blocked[tostring(target.id)] = true
-				refreshFarmStatus("gear " .. tostring(target.id)
-					.. " upgrade stopped: " .. note)
+				-- Equipped pieces first via Worn, else the best
+				-- 2 per team hero from the bag.
+				local wornSet = {}
+				local anyWorn = false
+				for _, heroId in ipairs(teamHeroIds(data)) do
+					local _, set = wornGear(data, heroId)
+					for instanceId in pairs(set) do
+						wornSet[instanceId] = true
+						anyWorn = true
+					end
+				end
+				local candidates = {}
+				if anyWorn then
+					for _, entry in ipairs(entries) do
+						if wornSet[tostring(entry.id)] then
+							table.insert(candidates, entry)
+						end
+					end
+				end
+				if #candidates == 0 then
+					local limit = math.min(#entries, teamSize(data) * 2)
+					for i = 1, limit do
+						table.insert(candidates, entries[i])
+					end
+				end
+				local target = nil
+				local remaining = 0
+				for _, entry in ipairs(candidates) do
+					if entry.level < 5 then
+						remaining = remaining + 1
+						if not blocked[tostring(entry.id)] and not target then
+							target = entry
+						end
+					end
+				end
+				if remaining == 0 then
+					setUpgradeStatus("gear +5 done for equipped gear, auto stays on")
+					if not waitWhile(60, "gear5") then break end
+				elseif not target then
+					setUpgradeStatus("gear +5 auto on, upgrades rejected or funds missing, rechecking")
+					blocked = {}
+					if not waitWhile(60, "gear5") then break end
+				else
+					setUpgradeStatus("gear " .. target.name .. " +" .. target.level
+						.. "/5, upgrading")
+					local ok, result = invokeRemote("Gear", "upgrade", target.id)
+					local good, note = responseState(ok, result)
+					task.wait(1)
+					local newLevel = target.level
+					for _, entry in ipairs(gearEntries(getData())) do
+						if tostring(entry.id) == tostring(target.id) then
+							newLevel = entry.level
+							break
+						end
+					end
+					if good and newLevel > target.level then
+						setUpgradeStatus("gear " .. target.name
+							.. " +" .. newLevel .. "/5")
+					else
+						blocked[tostring(target.id)] = true
+						setUpgradeStatus("gear " .. target.name
+							.. " upgrade blocked: " .. note)
+					end
+					if not waitWhile(math.random(2, 5), "gear5") then break end
+				end
 			end
-			if not waitWhile(math.random(2, 5), "gear5") then break end
 		end
 		farmLoops.gear5 = false
 	end)
 end
-
-
 
 -- Soraness-style farm modes. All default off, spending modes are
 -- manual-only and never enabled by Auto All. Every invoke is pcall
@@ -3163,14 +3310,13 @@ local function startGearAbilitiesLoop()
 	task.spawn(function()
 		while alive and farm.gearAbilities do
 			local data = getData()
-			local entries = gearEntries(data)
-			local equipped = equippedGearIds(data, entries)
 			local fired = 0
-			for _, entry in ipairs(entries) do
-				if equipped[entry.id] then
-					local slot = gearSlot(entry)
-					if slot ~= nil then
-						fireEvent("GearAbility", entry.id, slot)
+			for _, heroId in ipairs(teamHeroIds(data)) do
+				local bySlot = wornGear(data, heroId)
+				for slot = 1, 2 do
+					local instanceId = bySlot[slot]
+					if instanceId then
+						fireEvent("GearAbility", instanceId, slot)
 						fired = fired + 1
 						task.wait(0.6 + math.random() * 0.8)
 					end
@@ -3365,58 +3511,68 @@ local storyStageButton = field(storyCard, "Stage", "Auto", 376)
 local startStoryButton = button(storyCard, "Start Story",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 446))
 
-connect(storyModeButton.MouseButton1Click, function()
-	if farm.storyMode == false then
-		applyStoryMode(true, true)
-	elseif farm.storyMode == true then
-		applyStoryMode("repeat", true)
-	else
-		applyStoryMode(false, true)
-	end
-end)
-
-connect(storyPlanButton.MouseButton1Click, function()
-	local plans = { "Progress", "Repeat", "Three-Star" }
-	local index = 1
-	for i, value in ipairs(plans) do
-		if value == farm.storyPlan then
-			index = i
+bindDropdown(storyModeButton,
+	function() return { "Off", "Next", "Repeat" } end,
+	function()
+		return farm.storyMode == true and "Next"
+			or farm.storyMode == "repeat" and "Repeat" or "Off"
+	end,
+	function(_, optionLabel)
+		if optionLabel == "Next" then
+			applyStoryMode(true, true)
+		elseif optionLabel == "Repeat" then
+			applyStoryMode("repeat", true)
+		else
+			applyStoryMode(false, true)
 		end
-	end
-	farm.storyPlan = plans[index % #plans + 1]
-	storyPlanButton.Text = "   " .. farm.storyPlan
-	if farm.storyPlan == "Repeat" and farm.storyMode == true then
-		applyStoryMode("repeat", true)
-	elseif farm.storyPlan ~= "Repeat" and farm.storyMode == "repeat" then
-		applyStoryMode(true, true)
-	end
-	refreshFarmStatus("story plan " .. farm.storyPlan)
-end)
+	end)
 
-connect(diffButton.MouseButton1Click, function()
-	local modes = { "Highest Unlocked", "1", "2", "3", "4" }
-	local index = 1
-	for i, value in ipairs(modes) do
-		if value == farm.storyDiffMode then
-			index = i
+bindDropdown(storyPlanButton,
+	function() return { "Progress", "Repeat", "Three-Star" } end,
+	function() return farm.storyPlan end,
+	function(_, optionLabel)
+		farm.storyPlan = optionLabel
+		if farm.storyPlan == "Repeat" and farm.storyMode == true then
+			applyStoryMode("repeat", true)
+		elseif farm.storyPlan ~= "Repeat" and farm.storyMode == "repeat" then
+			applyStoryMode(true, true)
 		end
-	end
-	farm.storyDiffMode = modes[index % #modes + 1]
-	farm.diff = tonumber(farm.storyDiffMode) or farm.diff
-	diffButton.Text = "   " .. farm.storyDiffMode
-end)
+		refreshFarmStatus("story plan " .. farm.storyPlan)
+	end)
 
-connect(storyChapterButton.MouseButton1Click, function()
-	farm.storyChapter = (farm.storyChapter + 1) % 14
-	storyChapterButton.Text = "   "
-		.. (farm.storyChapter == 0 and "Auto" or tostring(farm.storyChapter))
-end)
+bindDropdown(diffButton,
+	function() return { "Highest Unlocked", "1", "2", "3", "4" } end,
+	function() return farm.storyDiffMode end,
+	function(_, optionLabel)
+		farm.storyDiffMode = optionLabel
+		farm.diff = tonumber(farm.storyDiffMode) or farm.diff
+	end)
 
-connect(storyStageButton.MouseButton1Click, function()
-	farm.storyStageSel = (farm.storyStageSel + 1) % 6
-	storyStageButton.Text = "   "
-		.. (farm.storyStageSel == 0 and "Auto" or tostring(farm.storyStageSel))
-end)
+bindDropdown(storyChapterButton,
+	function()
+		local options = { "Auto" }
+		for chapter = 1, 13 do
+			table.insert(options, tostring(chapter))
+		end
+		return options
+	end,
+	function()
+		return farm.storyChapter == 0 and "Auto" or tostring(farm.storyChapter)
+	end,
+	function(_, optionLabel)
+		farm.storyChapter = optionLabel == "Auto" and 0
+			or (tonumber(optionLabel) or 0)
+	end)
+
+bindDropdown(storyStageButton,
+	function() return { "Auto", "1", "2", "3", "4", "5" } end,
+	function()
+		return farm.storyStageSel == 0 and "Auto" or tostring(farm.storyStageSel)
+	end,
+	function(_, optionLabel)
+		farm.storyStageSel = optionLabel == "Auto" and 0
+			or (tonumber(optionLabel) or 0)
+	end)
 
 connect(startStoryButton.MouseButton1Click, function()
 	task.spawn(startStoryOnce)
@@ -3454,18 +3610,21 @@ connect(startRaidButton.MouseButton1Click, function()
 	end)
 end)
 
-connect(raidBossButton.MouseButton1Click, function()
-	local list = raidBossList()
-	farm.raidBossIndex = farm.raidBossIndex % #list + 1
-	farm.raidBoss = list[farm.raidBossIndex]
-	raidBossButton.Text = "   " .. farm.raidBoss
-end)
+bindDropdown(raidBossButton,
+	function() return raidBossList() end,
+	function() return farm.raidBoss end,
+	function(index, optionLabel)
+		farm.raidBossIndex = index
+		farm.raidBoss = optionLabel
+	end)
 
 local raidDiffNames = { "NORMAL", "NIGHTMARE", "ABYSS" }
-connect(raidDiffButton.MouseButton1Click, function()
-	farm.raidDiff = farm.raidDiff % 3 + 1
-	raidDiffButton.Text = "   " .. raidDiffNames[farm.raidDiff]
-end)
+bindDropdown(raidDiffButton,
+	function() return raidDiffNames end,
+	function() return raidDiffNames[farm.raidDiff] end,
+	function(index)
+		farm.raidDiff = index
+	end)
 
 -- Summon card.
 local summonCard = card(farmLeft, UDim2.new(1, 0, 0, 330), UDim2.new(0, 0, 0, 0))
@@ -3485,23 +3644,29 @@ local bannerButton = field(summonCard, "Banner", "Standard", 156)
 local gemFloorButton = field(summonCard, "Gem Reserve", "0", 222)
 note(summonCard, "Spends 5000 gems per x50 pull, skip animation on. Auto All never enables it.", 288, 34)
 
-connect(bannerButton.MouseButton1Click, function()
-	local list = bannerList()
-	farm.bannerIndex = farm.bannerIndex % #list + 1
-	bannerButton.Text = "   " .. list[farm.bannerIndex].name
-end)
-
-connect(gemFloorButton.MouseButton1Click, function()
-	local floors = { 0, 5000, 20000, 50000 }
-	local index = 1
-	for i, value in ipairs(floors) do
-		if value == farm.gemFloor then
-			index = i
+bindDropdown(bannerButton,
+	function()
+		local options = {}
+		for _, banner in ipairs(bannerList()) do
+			table.insert(options, banner.name)
 		end
-	end
-	farm.gemFloor = floors[index % #floors + 1]
-	gemFloorButton.Text = "   " .. farm.gemFloor
-end)
+		return options
+	end,
+	function()
+		local list = bannerList()
+		local current = list[farm.bannerIndex]
+		return current and current.name or "Standard"
+	end,
+	function(index)
+		farm.bannerIndex = index
+	end)
+
+bindDropdown(gemFloorButton,
+	function() return { "0", "5000", "20000", "50000" } end,
+	function() return tostring(farm.gemFloor) end,
+	function(_, optionLabel)
+		farm.gemFloor = tonumber(optionLabel) or 0
+	end)
 
 -- Rewards card.
 local rewardsCard = card(farmLeft, UDim2.new(1, 0, 0, 282), UDim2.new(0, 0, 0, 0))
@@ -3576,7 +3741,7 @@ local equipPetButton = button(equipCard, "Equip Best Pet Now",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 298))
 local equipGearButton = button(equipCard, "Equip Best Gear Now",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 350))
-note(equipCard, "Equip-best joins Auto All. Gear structure was inferred with no gear on the test alt, test equip buttons first.", 402, 42)
+note(equipCard, "Equip-best joins Auto All. Best gear puts the 2 best bag pieces on each team hero.", 402, 42)
 
 connect(equipHeroesButton.MouseButton1Click, function()
 	task.spawn(equipBestHeroes)
@@ -3603,29 +3768,35 @@ level80Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.level80 = state
 		if state then
+			setUpgradeStatus("level 80 auto on, checking team")
 			startLevel80Loop()
+		else
+			setUpgradeStatus("level 80 auto off")
 		end
-		refreshFarmStatus()
 	end)
 toggleRowLabel(upgradesCard, "Auto Dupe +5", 156)
 dupe5Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.dupe5 = state
 		if state then
+			setUpgradeStatus("dupe +5 auto on, checking team")
 			startDupe5Loop()
+		else
+			setUpgradeStatus("dupe +5 auto off")
 		end
-		refreshFarmStatus()
 	end)
 toggleRowLabel(upgradesCard, "Auto Gear +5", 200)
 gear5Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 218), false,
 	function(state)
 		farm.gear5 = state
 		if state then
+			setUpgradeStatus("gear +5 auto on, checking equipped gear")
 			startGear5Loop()
+		else
+			setUpgradeStatus("gear +5 auto off")
 		end
-		refreshFarmStatus()
 	end)
-note(upgradesCard, "Consumes scrolls, duplicates, or gear materials. Manual-only, never enabled by Auto All.", 246, 42)
+note(upgradesCard, "Level 80 awakens heroes at 60, then levels to 80. Consumes scrolls, duplicates, or gear materials. Manual-only, never enabled by Auto All.", 246, 42)
 
 -- Session card.
 local sessionCard = card(farmRight, UDim2.new(1, 0, 0, 218), UDim2.new(0, 0, 0, 0))
@@ -3658,13 +3829,15 @@ afkToggle = toggle(sessionCard, UDim2.new(1, -18, 0, 174), false,
 local function cycleField(parent, caption, values, y, onPick)
 	local index = 1
 	local btn = field(parent, caption, values[1], y)
-	connect(btn.MouseButton1Click, function()
-		index = index % #values + 1
-		btn.Text = "   " .. values[index]
-		if onPick then
-			onPick(values[index], index)
-		end
-	end)
+	bindDropdown(btn,
+		function() return values end,
+		function() return values[index] end,
+		function(pickedIndex, optionLabel)
+			index = pickedIndex
+			if onPick then
+				onPick(optionLabel, pickedIndex)
+			end
+		end)
 	return btn
 end
 
@@ -3697,13 +3870,13 @@ local elemToggle = toggle(elemCard, UDim2.new(1, -18, 0, 130), false,
 		refreshFarmStatus()
 	end)
 local elemBossButton = field(elemCard, "Boss", "None", 156)
-connect(elemBossButton.MouseButton1Click, function()
-	local list = moduleKeyList("Shared.ElemRush", { "None" })
-	farm.elemBossIndex = farm.elemBossIndex % #list + 1
-	local picked = list[farm.elemBossIndex]
-	farm.elemBoss = picked ~= "None" and picked or nil
-	elemBossButton.Text = "   " .. picked
-end)
+bindDropdown(elemBossButton,
+	function() return moduleKeyList("Shared.ElemRush", { "None" }) end,
+	function() return farm.elemBoss or "None" end,
+	function(index, optionLabel)
+		farm.elemBossIndex = index
+		farm.elemBoss = optionLabel ~= "None" and optionLabel or nil
+	end)
 toggleRowLabel(elemCard, "Use Elemental Keys", 226)
 local elemKeysToggle = toggle(elemCard, UDim2.new(1, -18, 0, 244), false,
 	function(state)
@@ -3726,13 +3899,13 @@ local rushToggle = toggle(rushCard, UDim2.new(1, -18, 0, 130), false,
 		refreshFarmStatus()
 	end)
 local rushBossButton = field(rushCard, "Boss", "None", 156)
-connect(rushBossButton.MouseButton1Click, function()
-	local list = moduleKeyList("Shared.BossRush", { "None" })
-	farm.rushBossIndex = farm.rushBossIndex % #list + 1
-	local picked = list[farm.rushBossIndex]
-	farm.rushBoss = picked ~= "None" and picked or nil
-	rushBossButton.Text = "   " .. picked
-end)
+bindDropdown(rushBossButton,
+	function() return moduleKeyList("Shared.BossRush", { "None" }) end,
+	function() return farm.rushBoss or "None" end,
+	function(index, optionLabel)
+		farm.rushBossIndex = index
+		farm.rushBoss = optionLabel ~= "None" and optionLabel or nil
+	end)
 cycleField(rushCard, "Bank After Boss (0 = never)", { "0", "1", "3", "5" }, 222,
 	function(value)
 		farm.rushBankAfter = tonumber(value) or 0
@@ -4056,6 +4229,9 @@ connect(farmStopButton.MouseButton1Click, function()
 	farm.raidPowerDiff = false
 	powerDiffToggle.set(false)
 	farm.restUntil = 0
+	equipDetail = ""
+	upgradeDetail = ""
+	closeDropdown()
 	refreshFarmStatus("Stop All")
 end)
 
