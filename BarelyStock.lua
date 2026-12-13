@@ -299,9 +299,69 @@ local function getModules()
 					cachedIcons[child.Name] = child.Value
 				end
 			end
+			-- Nested folders may hold alternate art for the same id.
+			for _, child in ipairs(images:GetDescendants()) do
+				if child:IsA("StringValue") and type(child.Value) == "string"
+					and child.Value:match("^rbxassetid://%d+$")
+					and cachedIcons[child.Name] == nil then
+					cachedIcons[child.Name] = child.Value
+				end
+			end
 		end)
 	end
 	return cachedPlayerData, cachedPets, cachedIcons
+end
+
+-- Icon lookup with name variants, plus an alternate candidate the
+-- dashboard tries when the primary asset is private on Roblox's side.
+local function iconFor(iconByName, id)
+	if not id then
+		return nil, nil
+	end
+	local variants = {
+		id, "hero_" .. id, "char_" .. id, "icon_" .. id,
+		id .. "_icon", "pet_" .. id, "gear_" .. id,
+	}
+	local primary, alternate = nil, nil
+	for _, name in ipairs(variants) do
+		local value = iconByName[name]
+		if value and value ~= primary then
+			if not primary then
+				primary = value
+			elseif not alternate then
+				alternate = value
+			end
+		end
+	end
+	return primary, alternate
+end
+
+local function assetIcon(value)
+	if type(value) == "number" and value > 0 then
+		return "rbxassetid://" .. tostring(math.floor(value))
+	end
+	if type(value) == "string" then
+		if value:match("^rbxassetid://%d+$") then
+			return value
+		end
+		if value:match("^%d+$") then
+			return "rbxassetid://" .. value
+		end
+	end
+	return nil
+end
+
+local function entryIcon(entry)
+	if type(entry) ~= "table" then
+		return nil
+	end
+	for _, field in ipairs({ "icon", "image", "imageId", "assetId", "portrait", "thumb", "thumbnail" }) do
+		local found = assetIcon(entry[field])
+		if found then
+			return found
+		end
+	end
+	return nil
 end
 
 local function getData()
@@ -340,7 +400,7 @@ local function readInventory()
 	if not data then
 		return payload
 	end
-	local sections = { {}, {}, {}, {}, {} }
+	local sections = { {}, {}, {}, {}, {}, {} }
 	local secretCharIds = {}
 	pcall(function()
 		for _, field in ipairs(CURRENCY_FIELDS) do
@@ -373,12 +433,14 @@ local function readInventory()
 					end
 				end
 				if count > 0 then
+					local icon, iconAlt = iconFor(iconByName, charId)
 					table.insert(sections[1], {
 						name = prettify(entry.name or charId),
 						count = count,
 						rarity = "Secret",
 						category = "Heroes",
-						icon = iconByName[charId],
+						icon = icon,
+						iconAlt = entryIcon(entry) or iconAlt,
 						raw = raw,
 					})
 				end
@@ -404,12 +466,14 @@ local function readInventory()
 						raw.copiesOf = #copies
 					end
 				end
+				local petIcon, petIconAlt = iconFor(iconByName, petId)
 				table.insert(sections[2], {
 					name = PET_NAMES[petId] or prettify(petId),
 					count = count,
 					rarity = SECRET_PETS[petId] and "Secret" or nil,
 					category = "Pets",
-					icon = iconByName[petId],
+					icon = petIcon,
+					iconAlt = petIconAlt,
 					raw = raw,
 				})
 			end
@@ -425,11 +489,13 @@ local function readInventory()
 				if type(data.dupes) == "table" and type(data.dupes[heroId]) == "number" then
 					dupes = data.dupes[heroId]
 				end
+				local heroIcon, heroIconAlt = iconFor(iconByName, heroId)
 				table.insert(sections[3], {
 					name = prettify(heroId),
 					count = 1 + dupes,
 					category = "Heroes",
-					icon = iconByName[heroId],
+					icon = heroIcon,
+					iconAlt = heroIconAlt,
 				})
 			end
 		end
@@ -469,6 +535,141 @@ local function readInventory()
 			end
 		end
 	end)
+	-- Gear: defensive auto-detection. Field name is not confirmed yet,
+	-- so scan likely names plus any top-level key containing gear-like
+	-- words, parse map/array/instance shapes, and never touch the
+	-- verified sections above. If nothing matches, ship the top-level
+	-- PlayerData keys as debug so the next update can pinpoint it.
+	local gearFound = false
+	pcall(function()
+		local gearByName = {}
+		local visited = {}
+		local function rarityFrom(text)
+			if type(text) ~= "string" then
+				return nil
+			end
+			local lower = text:lower()
+			for _, rarity in ipairs({ "Divine", "Secret", "Limited", "Mythic", "Legendary", "Epic", "Rare" }) do
+				if lower:find(rarity:lower(), 1, true) then
+					return rarity
+				end
+			end
+			return nil
+		end
+		local function addGear(id, count, rarity, limited, icon, iconAlt)
+			if type(id) ~= "string" or id == "" or type(count) ~= "number" or count <= 0 then
+				return
+			end
+			local cleanId = id:gsub("^gear[_%-]", "")
+			local name = prettify(cleanId)
+			local key = name:lower()
+			local existing = gearByName[key]
+			if existing then
+				existing.count = existing.count + count
+				if not existing.rarity and rarity then existing.rarity = rarity end
+				if limited then existing.limited = true end
+				if not existing.icon and icon then existing.icon = icon end
+				if not existing.iconAlt and iconAlt then existing.iconAlt = iconAlt end
+			else
+				local foundIcon, foundAlt = iconFor(iconByName, cleanId)
+				gearByName[key] = {
+					name = name,
+					count = count,
+					rarity = rarity,
+					category = "Gear",
+					limited = limited or nil,
+					icon = icon or foundIcon,
+					iconAlt = iconAlt or foundAlt,
+				}
+			end
+			gearFound = true
+		end
+		local function parseGearTable(tbl, depth)
+			if type(tbl) ~= "table" or depth > 3 or visited[tbl] then
+				return
+			end
+			visited[tbl] = true
+			local rootId = tbl.k or tbl.id or tbl.gearId
+			if type(rootId) == "string" then
+				local rootCount = tbl.count or tbl.amount or tbl.qty or 1
+				addGear(rootId, type(rootCount) == "number" and rootCount or 1,
+					rarityFrom(tbl.rarity) or rarityFrom(rootId),
+					tbl.limited == true, entryIcon(tbl))
+				return
+			end
+			for key, value in pairs(tbl) do
+				if type(value) == "number" and type(key) == "string" then
+					-- map shape: gearId -> count
+					addGear(key, value, rarityFrom(key), key:lower():find("limited", 1, true) ~= nil)
+				elseif type(value) == "string" and type(key) == "number" then
+					-- array of ids shape
+					addGear(value, 1, rarityFrom(value), value:lower():find("limited", 1, true) ~= nil)
+				elseif type(value) == "table" then
+					local id = value.k or value.id or value.name or value.type or value.gearId
+					if type(id) == "string" then
+						-- instance shape, like petBag entries
+						local count = value.count or value.amount or value.qty or value.quantity or 1
+						local rarity = rarityFrom(value.rarity) or rarityFrom(value.rarityName)
+							or rarityFrom(value.tier) or rarityFrom(id)
+						local limited = value.limited == true
+							or id:lower():find("limited", 1, true) ~= nil
+							or rarity == "Limited"
+						local icon, iconAlt = iconFor(iconByName, id:gsub("^gear[_%-]", ""))
+						addGear(id, type(count) == "number" and count or 1, rarity, limited,
+							entryIcon(value) or icon, iconAlt)
+					elseif type(key) == "string" and (type(value.count) == "number"
+						or type(value.amount) == "number" or type(value.qty) == "number") then
+						-- map shape: gearId -> { count = n, rarity = ... }
+						local rarity = rarityFrom(value.rarity) or rarityFrom(key)
+						addGear(key, value.count or value.amount or value.qty, rarity,
+							value.limited == true or rarity == "Limited", entryIcon(value))
+					else
+						parseGearTable(value, depth + 1)
+					end
+				end
+			end
+		end
+		local candidateFields = {
+			"gear", "gears", "equipment", "equipments", "equipped",
+			"weapons", "weapon", "accessories", "artifacts", "relics",
+			"gearBag", "gearInventory", "ownedGear", "ownedGears",
+		}
+		local scanned = {}
+		for _, field in ipairs(candidateFields) do
+			if type(data[field]) == "table" then
+				scanned[field] = true
+				parseGearTable(data[field], 1)
+			end
+		end
+		for key, value in pairs(data) do
+			if type(key) == "string" and type(value) == "table" and not scanned[key] then
+				local lower = key:lower()
+				if lower:find("gear", 1, true) or lower:find("equip", 1, true)
+					or lower:find("weapon", 1, true) or lower:find("artifact", 1, true)
+					or lower:find("relic", 1, true) or lower:find("accessor", 1, true) then
+					parseGearTable(value, 1)
+				end
+			end
+		end
+		for _, item in pairs(gearByName) do
+			table.insert(sections[6], item)
+		end
+	end)
+	if not gearFound then
+		local keys = {}
+		for key in pairs(data) do
+			if type(key) == "string" then
+				table.insert(keys, key)
+			end
+		end
+		table.sort(keys)
+		while #keys > 80 do
+			table.remove(keys)
+		end
+		payload.debug = { gearFieldFound = false, playerDataKeys = keys }
+	else
+		payload.debug = { gearFieldFound = true }
+	end
 	for _, section in ipairs(sections) do
 		table.sort(section, function(a, b)
 			return a.name < b.name
@@ -860,9 +1061,11 @@ local function refreshStock()
 			child:Destroy()
 		end
 	end
-	local secret, pets, heroes = {}, {}, {}
+	local secret, pets, heroes, gear = {}, {}, {}, {}
 	for _, item in ipairs(payload.items) do
-		if item.rarity == "Secret" or item.limited then
+		if item.category == "Gear" then
+			table.insert(gear, item)
+		elseif item.rarity == "Secret" or item.limited then
 			table.insert(secret, item)
 		elseif item.category == "Pets" then
 			table.insert(pets, item)
@@ -871,7 +1074,8 @@ local function refreshStock()
 		end
 	end
 	local order = 1
-	order = stockSection("Secret & Limited", secret, order)
+	order = stockSection("Secret & Gear", secret, order)
+	order = stockSection("Gear", gear, order)
 	order = stockSection("Pets", pets, order)
 	order = stockSection("Heroes", heroes, order)
 	if order == 1 then
@@ -943,6 +1147,7 @@ local req = (syn and syn.request)
 
 local monitoring = false
 local lastSentJson = nil
+local lastSentAt = 0
 local firstSendDone = false
 
 local function setStatus(text, color)
@@ -974,7 +1179,10 @@ local function sendOnce(force)
 		end
 	end
 	local compareJson = HttpService:JSONEncode(compare)
-	if not force and compareJson == lastSentJson then
+	-- Heartbeat: resend at least every 60s even when unchanged, so the
+	-- dashboard Online badge stays truthful for quiet accounts.
+	if not force and compareJson == lastSentJson
+		and os.clock() - lastSentAt < 60 then
 		setStatus("Connected, no change at " .. timeText(), C.green)
 		return true
 	end
@@ -996,6 +1204,7 @@ local function sendOnce(force)
 	local status = response and (response.StatusCode or response.Status)
 	if status == 200 then
 		lastSentJson = compareJson
+		lastSentAt = os.clock()
 		setStatus("Connected, last sent " .. timeText(), C.green)
 		if not firstSendDone then
 			firstSendDone = true

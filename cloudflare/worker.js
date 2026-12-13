@@ -71,6 +71,12 @@ function validateSnapshot(body) {
       if (typeof item.icon === "string" && item.icon.length > 500) {
         return "Item " + item.name + " icon is too long.";
       }
+      if (item.iconAlt !== undefined && typeof item.iconAlt !== "string") {
+        return "Item " + item.name + " iconAlt must be a string.";
+      }
+      if (typeof item.iconAlt === "string" && item.iconAlt.length > 500) {
+        return "Item " + item.name + " iconAlt is too long.";
+      }
       if (item.limited !== undefined && typeof item.limited !== "boolean") {
         return "Item " + item.name + " limited must be a boolean.";
       }
@@ -83,6 +89,9 @@ function validateSnapshot(body) {
         }
       }
     }
+  }
+  if (body.debug !== undefined && !isPlainObject(body.debug)) {
+    return "Field debug must be an object when present.";
   }
   if (body.ts !== undefined && typeof body.ts !== "number") {
     return "Field ts must be a number when present.";
@@ -162,6 +171,10 @@ async function handlePostStock(req, env) {
       const match = item.icon.match(RBX_ASSET_ICON);
       out.icon = match ? "/icons/cache/" + match[1] + ".png" : item.icon;
     }
+    if (item.iconAlt) {
+      const matchAlt = item.iconAlt.match(RBX_ASSET_ICON);
+      out.iconAlt = matchAlt ? "/icons/cache/" + matchAlt[1] + ".png" : item.iconAlt;
+    }
     if (item.limited) out.limited = true;
     if (item.raw) out.raw = item.raw;
     return out;
@@ -175,6 +188,15 @@ async function handlePostStock(req, env) {
     clientTs: typeof body.ts === "number" ? body.ts : null,
     receivedAt: Date.now(),
   };
+  if (isPlainObject(body.debug)) {
+    const keys = Array.isArray(body.debug.playerDataKeys)
+      ? body.debug.playerDataKeys.filter((k) => typeof k === "string").slice(0, 80)
+      : undefined;
+    snapshot.debug = {
+      gearFieldFound: body.debug.gearFieldFound === true,
+      ...(keys ? { playerDataKeys: keys } : {}),
+    };
+  }
   try {
     await ensureSchema(env);
     await env.DB.prepare(
@@ -231,54 +253,58 @@ async function handleIcon(assetId, env) {
       console.warn("[StockMonitor] Icon cache read failed:", err.message);
     }
   }
-  try {
-    const apiUrl =
-      "https://thumbnails.roblox.com/v1/assets?assetIds=" + assetId +
-      "&returnPolicy=PlaceHolder&size=150x150&format=Png&isCircular=false";
-    const apiRes = await fetch(apiUrl, {
-      signal: AbortSignal.timeout(ICON_FETCH_TIMEOUT_MS),
-    });
-    if (!apiRes.ok) return jsonResponse(404, { ok: false, error: "Icon not found." });
-    const apiBody = await apiRes.json();
-    const entry = Array.isArray(apiBody.data) ? apiBody.data[0] : null;
-    if (!entry || entry.state !== "Completed" || typeof entry.imageUrl !== "string") {
-      return jsonResponse(404, { ok: false, error: "Icon not found." });
-    }
-    if (
-      entry.imageUrl.includes("/PrivateImage/") ||
-      entry.imageUrl.includes("/BrokenImage/")
-    ) {
-      return jsonResponse(404, { ok: false, error: "Icon is private." });
-    }
-    const imgRes = await fetch(entry.imageUrl, {
-      signal: AbortSignal.timeout(ICON_FETCH_TIMEOUT_MS),
-    });
-    if (!imgRes.ok) return jsonResponse(404, { ok: false, error: "Icon not found." });
-    const bytes = new Uint8Array(await imgRes.arrayBuffer());
-    const pngMagic = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-    if (bytes.length < pngMagic.length || !pngMagic.every((b, i) => bytes[i] === b)) {
-      return jsonResponse(404, { ok: false, error: "Icon is not a PNG." });
-    }
-    if (env.DB) {
-      try {
-        await env.DB.prepare(
-          "INSERT INTO icons (asset_id, bytes) VALUES (?1, ?2) " +
-            "ON CONFLICT(asset_id) DO UPDATE SET bytes = excluded.bytes"
-        ).bind(assetId, bytes).run();
-      } catch (err) {
-        console.warn("[StockMonitor] Icon cache write failed:", err.message);
+  // Try thumbnail variants before giving up: some assets only resolve
+  // at certain sizes or circular crops. Private/broken placeholders are
+  // skipped per variant; the dashboard fallback chain handles the rest.
+  const variants = [
+    ["150x150", "false"], ["420x420", "false"],
+    ["150x150", "true"], ["352x352", "false"], ["110x110", "false"],
+  ];
+  for (const [size, circular] of variants) {
+    try {
+      const apiUrl =
+        "https://thumbnails.roblox.com/v1/assets?assetIds=" + assetId +
+        "&returnPolicy=PlaceHolder&size=" + size +
+        "&format=Png&isCircular=" + circular;
+      const apiRes = await fetch(apiUrl, {
+        signal: AbortSignal.timeout(ICON_FETCH_TIMEOUT_MS),
+      });
+      if (!apiRes.ok) continue;
+      const apiBody = await apiRes.json();
+      const entry = Array.isArray(apiBody.data) ? apiBody.data[0] : null;
+      if (!entry || entry.state !== "Completed" || typeof entry.imageUrl !== "string") continue;
+      if (
+        entry.imageUrl.includes("/PrivateImage/") ||
+        entry.imageUrl.includes("/BrokenImage/")
+      ) continue;
+      const imgRes = await fetch(entry.imageUrl, {
+        signal: AbortSignal.timeout(ICON_FETCH_TIMEOUT_MS),
+      });
+      if (!imgRes.ok) continue;
+      const bytes = new Uint8Array(await imgRes.arrayBuffer());
+      const pngMagic = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+      if (bytes.length < pngMagic.length || !pngMagic.every((b, i) => bytes[i] === b)) continue;
+      if (env.DB) {
+        try {
+          await env.DB.prepare(
+            "INSERT INTO icons (asset_id, bytes) VALUES (?1, ?2) " +
+              "ON CONFLICT(asset_id) DO UPDATE SET bytes = excluded.bytes"
+          ).bind(assetId, bytes).run();
+        } catch (err) {
+          console.warn("[StockMonitor] Icon cache write failed:", err.message);
+        }
       }
+      return new Response(bytes, {
+        headers: {
+          "Content-Type": "image/png",
+          "Cache-Control": "public, max-age=86400",
+        },
+      });
+    } catch (err) {
+      console.warn("[StockMonitor] Icon variant failed:", err.message);
     }
-    return new Response(bytes, {
-      headers: {
-        "Content-Type": "image/png",
-        "Cache-Control": "public, max-age=86400",
-      },
-    });
-  } catch (err) {
-    console.warn("[StockMonitor] Icon lookup failed:", err.message);
-    return jsonResponse(404, { ok: false, error: "Icon not found." });
   }
+  return jsonResponse(404, { ok: false, error: "Icon not found." });
 }
 
 const DASHBOARD_HTML = `<!DOCTYPE html>
@@ -535,6 +561,61 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     font-size: 14px; color: #f3d28a; word-break: break-all;
   }
   footer { text-align: center; color: #5d637c; font-size: 12px; padding: 0 22px 36px; }
+  .tool-btn {
+    background: var(--panel); border: 1px solid var(--panel-border); border-radius: 16px;
+    color: var(--text); padding: 0 20px; font-size: 15px; font-weight: 700; cursor: pointer;
+    backdrop-filter: blur(14px); min-height: 64px; transition: border-color 0.25s, background 0.25s;
+  }
+  .tool-btn:hover { border-color: rgba(232, 179, 75, 0.65); }
+  .tool-btn:disabled { opacity: 0.55; cursor: wait; }
+  .layout-toggle { display: flex; gap: 0; }
+  .layout-toggle .tool-btn { border-radius: 0; }
+  .layout-toggle .tool-btn:first-child { border-radius: 16px 0 0 16px; }
+  .layout-toggle .tool-btn:last-child { border-radius: 0 16px 16px 0; border-left: none; }
+  .layout-toggle .tool-btn.active { background: rgba(232, 179, 75, 0.18); border-color: rgba(232,179,75,0.65); color: #f3d28a; }
+  .badge.idle { color: #ffb35c; border-color: rgba(255, 179, 92, 0.5); background: rgba(255, 179, 92, 0.09); }
+  .badge.idle .dot, .badge.offline .dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    margin-right: 6px; vertical-align: 1px;
+  }
+  .badge.idle .dot { background: #ffb35c; }
+  .badge.offline { color: #8a90a8; border-color: rgba(138,144,168,0.4); background: rgba(138,144,168,0.08); }
+  .badge.offline .dot { background: #8a90a8; }
+  .account-toggle {
+    width: 100%; background: none; border: none; color: inherit; cursor: pointer;
+    text-align: left; padding: 0; font: inherit;
+  }
+  .account-summary { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .summary-chip {
+    font-size: 12px; color: var(--muted); border: 1px solid rgba(255,255,255,0.09);
+    background: rgba(255,255,255,0.04); border-radius: 999px; padding: 4px 10px;
+  }
+  .summary-chip b { color: var(--text); font-variant-numeric: tabular-nums; }
+  .collapse-arrow { color: var(--muted); font-size: 14px; margin-left: 8px; }
+  .debug-note { color: #ffb35c; font-size: 12px; margin-top: 10px; }
+
+  /* Compact layout (default): small inline cards, many columns, short page. */
+  body.compact .grid { grid-template-columns: 1fr; gap: 14px; }
+  body.compact .card { padding: 16px 18px; border-radius: 16px; }
+  body.compact .items,
+  body.compact .totals-items,
+  body.compact .secret-items {
+    grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px;
+  }
+  body.compact .item {
+    display: flex; align-items: center; gap: 10px; text-align: left;
+    padding: 7px 10px; border-width: 1px; border-radius: 10px;
+  }
+  body.compact .item .icon-area { height: 40px; width: 40px; flex: none; margin: 0; order: 1; }
+  body.compact .item .placeholder { width: 40px; height: 40px; font-size: 14px; }
+  body.compact .item .name { flex: 1; font-size: 13px; margin: 0; text-align: left; order: 2; }
+  body.compact .item .rarity { display: none; }
+  body.compact .item .count-badge {
+    position: static; order: 3; font-size: 14px; flex: none;
+  }
+  body.compact .item .limited-badge { position: static; order: 0; flex: none; }
+  body.compact .secret-title { font-size: 22px; }
+  body.compact .group-title { margin-top: 14px; }
 </style>
 </head>
 <body>
@@ -543,7 +624,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
 <header>
   <div class="eyebrow">Anime Pixel Legends</div>
   <h1>Stock Monitor</h1>
-  <p class="sub">Live inventory counts for your accounts, reported by your own script. New snapshots appear here automatically.</p>
+  <p class="sub">Secret heroes and Gear first, then everything else. Press Refresh to pull the latest snapshots.</p>
 </header>
 
 <div class="toolbar">
@@ -551,18 +632,26 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   <div class="stat"><div class="label">Total items</div><div class="value" id="stat-items">0</div></div>
   <div class="stat"><div class="label">Last sync</div><div class="value" id="stat-sync" style="font-size:19px;padding-top:5px;">Never</div></div>
   <div class="search-wrap"><input id="search" type="search" placeholder="Search items across accounts, for example Soul King" autocomplete="off"></div>
+  <button class="tool-btn" id="refresh-btn" type="button">Refresh</button>
+  <div class="layout-toggle" role="group" aria-label="Layout">
+    <button class="tool-btn" id="layout-compact" type="button">Compact</button>
+    <button class="tool-btn" id="layout-large" type="button">Large</button>
+  </div>
 </div>
 
 <main id="main"></main>
-<footer>Auto refresh every 10 seconds. Snapshots older than 2 minutes are marked stale.</footer>
+<footer>Manual refresh only. Online means synced within 2.5 minutes, Idle within 10 minutes.</footer>
 
 <script>
-  const STALE_MS = 120000;
+  const ONLINE_MS = 150000;
+  const IDLE_MS = 600000;
   const RARITY_ORDER = ["Divine", "Secret", "Mythic", "Legendary", "Epic", "Rare", "Common"];
-  const CATEGORY_ORDER = ["Heroes", "Pets", "Gear", "Items", "Currencies", "Other"];
+  const CATEGORY_ORDER = ["Gear", "Heroes", "Pets", "Scrolls", "Ingredients", "Items", "Currencies", "Other"];
   let accounts = [];
   let lastReceivedByAccount = {};
   let query = "";
+  let layout = localStorage.getItem("stockLayout") === "large" ? "large" : "compact";
+  let collapsed = new Set(JSON.parse(localStorage.getItem("stockCollapsed") || "[]"));
 
   const fmt = (n) => new Intl.NumberFormat("en-US").format(n);
 
@@ -582,6 +671,13 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     const hr = Math.floor(min / 60);
     if (hr < 24) return hr + "h ago";
     return Math.floor(hr / 24) + "d ago";
+  }
+
+  function presence(receivedAt) {
+    const age = Date.now() - (receivedAt || 0);
+    if (age <= ONLINE_MS) return { key: "live", label: "Online" };
+    if (age <= IDLE_MS) return { key: "idle", label: "Idle" };
+    return { key: "offline", label: "Offline" };
   }
 
   function rarityRank(rarity) {
@@ -632,16 +728,33 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     "wish dragon": "data:image/webp;base64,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ZXI9VUFGeHpBWFA1YWcgYnJhbmQ9QkFGeHpBUENqOEkiPiA8QXR0cmliOkFkcz4gPHJkZjpTZXE+IDxyZGY6bGkgQXR0cmliOkNyZWF0ZWQ9IjIwMjYtMTItMDUiIEF0dHJpYjpEYXRhPSJ7JnF1b3Q7ZG9jJnF1b3Q7OiZxdW90O0RBRzdNclJLVXBrJnF1b3Q7LCZxdW90O3VzZXImcXVvdDs6JnF1b3Q7VUFGeHpBWFA1YWcmcXVvdDssJnF1b3Q7YnJhbmQmcXVvdDs6JnF1b3Q7QkFGeHpBUENqOEkmcXVvdDt9IiBBdHRyaWI6RXh0SWQ9Im1ldGFsLTE0NGNmNzA4LTMyZDktNGM5NS1iOWNlLTA0OTFmOWUyNmFhNCIgQXR0cmliOkZiSWQ9IjUyNTI2NTkxNDE3OTU4MCIgQXR0cmliOlRvdWNoVHlwZT0iMiIvPiA8L3JkZjpTZXE+IDwvQXR0cmliOkFkcz4gPGRjOnRpdGxlPiA8cmRmOkFsdD4gPHJkZjpsaSB4bWw6bGFuZz0ieC1kZWZhdWx0Ij5Ja29uaWNlIChOZSBtZW5qYWogaW1lISkgLSAxPC9yZGY6bGk+IDwvcmRmOkFsdD4gPC9kYzp0aXRsZT4gPC9yZGY6RGVzY3JpcHRpb24+IDwvcmRmOlJERj4gPC94OnhtcG1ldGE+ICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgPD94cGFja2V0IGVuZD0idyI/Pg==",
   };
 
-  // Core stock: Secret or Divine rarity, or anything flagged limited.
+  // Core stock: Secret or Divine, anything limited, and all Gear.
   function qualifies(item) {
     const rarity = String(item.rarity || "").toLowerCase();
-    return rarity === "secret" || rarity === "divine" || item.limited === true;
+    return rarity === "secret" || rarity === "divine" || item.limited === true ||
+      String(item.category || "").toLowerCase() === "gear";
   }
 
+  // Icon fallback chain: known local art first, then the in-game asset
+  // proxy, then the alternate candidate, then initials. A 404 from the
+  // proxy must never hide a good local icon again.
+  window.iconFallback = function (img) {
+    const chain = JSON.parse(img.getAttribute("data-chain") || "[]");
+    const next = Number(img.getAttribute("data-step") || "0") + 1;
+    if (next < chain.length) {
+      img.setAttribute("data-step", String(next));
+      img.src = chain[next];
+    } else {
+      img.style.display = "none";
+    }
+  };
+
   function itemCard(item) {
-    const icon = validIcon(item.icon)
-      ? item.icon
-      : ICON_MAP[String(item.name || "").trim().toLowerCase()];
+    const chain = [];
+    const localIcon = ICON_MAP[String(item.name || "").trim().toLowerCase()];
+    if (localIcon) chain.push(localIcon);
+    if (validIcon(item.icon) && !chain.includes(item.icon)) chain.push(item.icon);
+    if (validIcon(item.iconAlt) && !chain.includes(item.iconAlt)) chain.push(item.iconAlt);
     let html = '<div class="item' + rarityClass(item.rarity) +
       (qualifies(item) ? "" : " quiet") + '">';
     if (item.limited === true) html += '<span class="limited-badge">Limited</span>';
@@ -649,10 +762,10 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     html += '<div class="icon-area">';
     html += '<div class="placeholder" aria-hidden="true">' +
       escapeHtml(initials(item.name)) + "</div>";
-    if (icon) {
-      html += '<img src="' + escapeHtml(icon) + '" alt="' +
-        escapeHtml(item.name) + '" loading="lazy" ' +
-        'onerror="this.style.display=\\'none\\'">';
+    if (chain.length > 0) {
+      html += '<img src="' + escapeHtml(chain[0]) + '" alt="' +
+        escapeHtml(item.name) + '" loading="lazy" data-step="0" data-chain="' +
+        escapeHtml(JSON.stringify(chain)) + '" onerror="iconFallback(this)">';
     }
     html += "</div>";
     html += '<div class="name">' + escapeHtml(item.name) + "</div>";
@@ -677,6 +790,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
         if (existing) {
           existing.count += Number(item.count) || 0;
           if (!existing.icon && item.icon) existing.icon = item.icon;
+          if (!existing.iconAlt && item.iconAlt) existing.iconAlt = item.iconAlt;
           if (!existing.rarity && item.rarity) existing.rarity = item.rarity;
           if (!existing.category && item.category) existing.category = item.category;
           if (item.limited === true) existing.limited = true;
@@ -739,13 +853,13 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       const secretTotal = secretItems.reduce((s, i) => s + i.count, 0);
       html += '<section class="card secret-card">';
       html += '<div class="totals-head"><div>';
-      html += '<div class="secret-title">Secret &amp; Limited</div>';
+      html += '<div class="secret-title">Secret &amp; Gear</div>';
       html += '<div class="totals-sub">Core stock across ' + fmt(accounts.length) +
         (accounts.length === 1 ? " account" : " accounts") + ", " +
         fmt(secretTotal) + " items in total.</div>";
       html += "</div></div>";
       if (secretItems.length === 0) {
-        html += '<p class="no-items">No Secret or Limited items reported yet.</p>';
+        html += '<p class="no-items">No Secret, Limited, or Gear items reported yet.</p>';
       } else {
         html += '<div class="items secret-items">';
         for (const item of secretItems) html += itemCard(item);
@@ -787,21 +901,45 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       if (q && items.length === 0) continue;
       anyVisible = true;
 
-      const stale = Date.now() - (account.receivedAt || 0) > STALE_MS;
       const isFresh = lastReceivedByAccount[account.account] === account.receivedAt &&
         account.receivedAt > (render.previousFetchAt || 0);
+      const pres = presence(account.receivedAt);
+      const allItems = account.items || [];
+      const totalCount = allItems.reduce((sum, i) => sum + (Number(i.count) || 0), 0);
+      const secretCount = allItems
+        .filter((i) => ["secret", "divine"].includes(String(i.rarity || "").toLowerCase()) || i.limited === true)
+        .reduce((sum, i) => sum + (Number(i.count) || 0), 0);
+      const gearCount = allItems
+        .filter((i) => String(i.category || "").toLowerCase() === "gear")
+        .reduce((sum, i) => sum + (Number(i.count) || 0), 0);
+      const isCollapsed = !q && collapsed.has(account.account);
 
       html += '<section class="card' + (isFresh ? " fresh" : "") + '">';
+      html += '<button class="account-toggle" type="button" data-toggle-account="' +
+        escapeHtml(account.account) + '" aria-expanded="' + String(!isCollapsed) + '">';
       html += '<div class="card-head"><div>';
-      html += '<div class="account-name">' + escapeHtml(account.account) + "</div>";
+      html += '<div class="account-name">' + escapeHtml(account.account) +
+        '<span class="collapse-arrow">' + (isCollapsed ? "▸" : "▾") + "</span></div>";
       html += '<div class="account-id">User ID ' + escapeHtml(fmt(account.userId)) + "</div>";
       html += "</div>";
-      html += stale
-        ? '<span class="badge stale">Stale</span>'
-        : '<span class="badge live"><span class="dot"></span>Live</span>';
+      html += '<span class="badge ' + pres.key + '" data-presence="' + account.receivedAt +
+        '"><span class="dot"></span>' + pres.label + "</span>";
       html += "</div>";
-      html += '<div class="updated">Updated <span data-updated="' + account.receivedAt + '">' +
-        relativeTime(account.receivedAt) + "</span></div>";
+      html += '<div class="account-summary">';
+      html += '<span class="summary-chip"><b>' + fmt(totalCount) + "</b> items</span>";
+      html += '<span class="summary-chip"><b>' + fmt(secretCount) + "</b> Secret</span>";
+      html += '<span class="summary-chip"><b>' + fmt(gearCount) + "</b> Gear</span>";
+      html += '<span class="summary-chip">last sync <b data-updated="' + account.receivedAt + '">' +
+        relativeTime(account.receivedAt) + "</b></span>";
+      html += "</div></button>";
+      if (account.debug && account.debug.gearFieldFound === false) {
+        html += '<div class="debug-note">Gear field not found yet on this account, ' +
+          'data keys captured for the next update.</div>';
+      }
+      if (isCollapsed) {
+        html += "</section>";
+        continue;
+      }
 
       const currencies = Object.entries(account.currencies || {});
       if (currencies.length > 0) {
@@ -885,10 +1023,49 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     render();
   });
 
-  // Tick relative times and stale badges every second without refetching.
+  function applyLayout() {
+    document.body.classList.toggle("compact", layout === "compact");
+    document.getElementById("layout-compact").classList.toggle("active", layout === "compact");
+    document.getElementById("layout-large").classList.toggle("active", layout === "large");
+  }
+  function setLayout(next) {
+    layout = next;
+    localStorage.setItem("stockLayout", next);
+    applyLayout();
+  }
+  document.getElementById("layout-compact").addEventListener("click", () => setLayout("compact"));
+  document.getElementById("layout-large").addEventListener("click", () => setLayout("large"));
+  applyLayout();
+
+  document.getElementById("main").addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-toggle-account]");
+    if (!btn) return;
+    const name = btn.getAttribute("data-toggle-account");
+    if (collapsed.has(name)) collapsed.delete(name); else collapsed.add(name);
+    localStorage.setItem("stockCollapsed", JSON.stringify([...collapsed]));
+    render();
+  });
+
+  const refreshBtn = document.getElementById("refresh-btn");
+  refreshBtn.addEventListener("click", async () => {
+    refreshBtn.disabled = true;
+    refreshBtn.textContent = "Refreshing...";
+    try { await refresh(); } finally {
+      refreshBtn.disabled = false;
+      refreshBtn.textContent = "Refresh";
+    }
+  });
+
+  // Tick relative times and presence badges every second, local only.
+  // No network auto-refresh: data reloads on the Refresh button.
   setInterval(() => {
     document.querySelectorAll("[data-updated]").forEach((el) => {
       el.textContent = relativeTime(Number(el.getAttribute("data-updated")));
+    });
+    document.querySelectorAll("[data-presence]").forEach((el) => {
+      const pres = presence(Number(el.getAttribute("data-presence")));
+      el.className = "badge " + pres.key;
+      el.innerHTML = '<span class="dot"></span>' + pres.label;
     });
     const lastSync = accounts.reduce((m, a) => Math.max(m, a.receivedAt || 0), 0);
     if (lastSync) {
@@ -897,7 +1074,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   }, 1000);
 
   refresh();
-  setInterval(refresh, 10000);
 </script>
 </body>
 </html>
