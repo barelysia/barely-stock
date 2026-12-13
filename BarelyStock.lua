@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-taiyaki"
+S.version="v2026.12.14-frontierlock"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -2092,16 +2092,19 @@ if ok then ready=r end
 end
 if ready then return false end
 local a=F.adapt and F.adapt() or nil
-if a and a.farmStage then return "repeat" end
+if a and a.farmStage and os.clock()<(a.backoffUntil or 0) then return "repeat" end
+if a and a.farmStage then a.farmStage=nil a.backoffUntil=0 end
 return true
 end
 function F.applyRecStoryAuto(reason)
-local desired=F.storyAutoDesired(S.getData())
+local data=S.getData()
+local desired=F.storyAutoDesired(data)
 if desired==nil then return nil end
+if desired==true and data and data.storyAuto=="repeat" then farm.storyAutoCorrected="storyAuto was Repeat, corrected to Next (no death backoff)" end
 F.fireSetting("storyAuto",desired)
 farm.storyMode=desired
 if UI.storyModeButton then UI.storyModeButton.Text=desired==true and "   Next" or desired=="repeat" and "   Repeat" or "   Off" end
-farm.storyAutoNote=desired and ("story auto next 5s ON ("..(desired=="repeat" and "repeat farm stage" or "next stage")..")") or "story auto OFF (raid phase)"
+farm.storyAutoNote=desired and ("story auto "..(desired=="repeat" and "Repeat (death backoff "..math.max(0,math.ceil(((F.adapt().backoffUntil or 0)-os.clock())/60)).." min left)" or "Next").." | frontier locked "..F.stageLabel(F.frontierLock(S.getData()))..(farm.storyAutoCorrected and farm.storyAutoCorrected~="" and " | "..farm.storyAutoCorrected or "")) or "story auto OFF (raid phase)"
 return desired
 end
 function F.killGameAutos(reason)
@@ -3115,9 +3118,18 @@ return list
 end
 function F.adapt()
 if not farm.adapt then
-farm.adapt={storyDiff=1,raidBossIdx=1,raidDiff=1,wins=0,deaths=0,storyWins=0,storyDeaths=0,raidWinsAt=0,raidDeaths=0,easyWins=0,farmStage=nil,backoff={},pending=nil,mode="Story",target="stage 1",diff=1,reason="story first",powerAtFail=0,hardKey=nil,lastClearSecs=0}
+farm.adapt={storyDiff=1,raidBossIdx=1,raidDiff=1,wins=0,deaths=0,storyWins=0,storyDeaths=0,raidWinsAt=0,raidDeaths=0,easyWins=0,farmStage=nil,backoff={},backoffUntil=0,frontierLock=0,lastWon=false,pending=nil,mode="Story",target="stage 1",diff=1,reason="story first",powerAtFail=0,hardKey=nil,lastClearSecs=0}
 end
 return farm.adapt
+end
+function F.frontierLock(data)
+local a=F.adapt()
+local done,cap,pct,nextStage,finished=F.storyProgress(data)
+local cand=finished and cap or nextStage
+if cand>(a.frontierLock or 0) then a.frontierLock=cand end
+if (a.frontierLock or 0)<1 then a.frontierLock=1 end
+if a.frontierLock>cap then a.frontierLock=cap end
+return a.frontierLock
 end
 function F.adaptKey(mode,target,diff)
 return mode..":"..tostring(target)..":"..tostring(diff)
@@ -3153,7 +3165,9 @@ local lock=ready and "raid unlocked" or ("raid locked: "..reason)
 local wd=""
 if a.mode=="Raid" then wd=" W"..a.raidWinsAt.."/D"..a.raidDeaths
 else wd=" W"..a.storyWins.."/D"..a.storyDeaths end
-return a.mode.." "..a.target.." diff "..a.diff..wd.." | story "..done.."/"..cap.." ("..pct.."%)"..(finished and " done" or " next frontier "..F.stageLabel(nextStage)).." | "..lock.." | Next: "..a.reason
+local fl=F.frontierLock(data)
+local autoMode=(a.farmStage and os.clock()<(a.backoffUntil or 0)) and ("Repeat death backoff "..math.max(0,math.ceil(((a.backoffUntil or 0)-os.clock())/60)).." min") or "Next (won/no death)"
+return a.mode.." "..a.target.." diff "..a.diff..wd.." | story "..done.."/"..cap.." ("..pct.."%) frontier locked "..F.stageLabel(fl).." auto "..autoMode.." | "..lock.." | Next: "..a.reason
 end
 function F.adaptBegin(mode,target,diff,data)
 local a=F.adapt()
@@ -3173,10 +3187,15 @@ a.lastClearSecs=secs
 a.wins=a.wins+1
 a.easyWins=a.easyWins+1
 if pending.mode=="Story" then
+a.lastWon=true
+local capW=F.storyCap and F.storyCap() or 65
+a.frontierLock=math.min(capW,math.max(a.frontierLock or 0,(tonumber(pending.target) or 0)+1))
+if not a.farmStage or (tonumber(pending.target) or 0)>=(a.frontierLock-1) then a.farmStage=nil a.backoffUntil=0 end
 a.storyWins=a.storyWins+1
 a.reason="won stage "..pending.target.." diff "..pending.diff.." in "..secs.."s, continue story"
 if a.farmStage and a.easyWins>=3 then
 a.farmStage=nil
+a.backoffUntil=0
 if not a.hardKey then a.easyWins=0 end
 a.reason="3 easy wins, back to story progress"
 end
@@ -3241,6 +3260,8 @@ a.backoff[key]=os.clock()+600
 a.hardKey=key
 a.powerAtFail=F.teamPower(data)
 if pending.mode=="Story" then
+a.lastWon=false
+a.backoffUntil=os.clock()+600
 a.storyDeaths=a.storyDeaths+1
 a.storyWins=0
 if a.storyDiff>1 then a.storyDiff=a.storyDiff-1 end
@@ -3280,12 +3301,16 @@ end
 local elapsed=os.clock()-pending.at
 if pending.mode=="Story" then
 local stars=F.storyStarsAt(data,pending.target,pending.diff)
-if stars>pending.stars then
+local fl=F.frontierLock(data)
+if stars>pending.stars or fl>(tonumber(pending.target) or 0) or (stars>=1 and pending.autoNext and elapsed>10) then
 F.adaptWin(pending,data)
 elseif pending.autoNext and pending.stars>=3 and elapsed>25 and F.waveModeState(data) then
 F.adaptWin(pending,data)
 elseif elapsed>180 then
-F.adaptDeath(pending,data,"no story progress in 180s, not strong enough")
+a.pending=nil
+a.reason="no story result in 180s, not counted as death, retry frontier locked "..F.stageLabel(fl).." with Next"
+F.applyRecStoryAuto("story timeout, keep Next")
+if F.priorityLast then F.priorityLast.storyPriority=0 end
 end
 else
 local wins=data and tonumber(data.raidWins) or pending.wins
@@ -3305,21 +3330,16 @@ end
 function F.adaptStoryTarget(data)
 local a=F.adapt()
 local done,cap,pct,nextStage,finished=F.storyProgress(data)
-if a.farmStage then
-local key=F.adaptKey("Story",a.farmStage,a.storyDiff)
-if not F.adaptBackedOff(key) then return a.farmStage,a.storyDiff,"death backoff farm "..F.stageLabel(a.farmStage)..", wins "..a.easyWins.."/3" end
-end
-local stage=nextStage
+local stage=F.frontierLock(data)
 if finished then stage=cap end
+if a.farmStage and os.clock()<(a.backoffUntil or 0) then
+local left=math.ceil(((a.backoffUntil or 0)-os.clock())/60)
+return a.farmStage,a.storyDiff,"Repeat death backoff farm "..F.stageLabel(a.farmStage)..", frontier locked "..F.stageLabel(stage)..", retry in "..left.." min, wins "..a.easyWins.."/3"
+end
+if a.farmStage then a.farmStage=nil a.backoffUntil=0 end
 local diff=a.storyDiff
 if not finished then diff=1 end
-local key=F.adaptKey("Story",stage,diff)
-local backed,left=F.adaptBackedOff(key)
-if backed then
-local farmStage=math.max(1,stage-1)
-return farmStage,1,"death backoff farm "..F.stageLabel(farmStage).." (frontier "..F.stageLabel(stage).." backed off "..math.ceil(left/60).." min)"
-end
-return stage,diff,finished and "story done, repeat last stage "..F.stageLabel(stage).." diff "..diff or "frontier "..F.stageLabel(stage).." diff 1, story "..done.."/"..cap.." ("..pct.."%), missing stars chased after all stages cleared"
+return stage,diff,finished and "story done, repeat last stage "..F.stageLabel(stage).." diff "..diff or "frontier locked "..F.stageLabel(stage).." diff 1 Next, story "..done.."/"..cap.." ("..pct.."%), never backwards without death"
 end
 function F.adaptRaidTarget(data)
 local a=F.adapt()
@@ -4713,7 +4733,7 @@ local usedStage,usedDiff=a,d
 if not good then
 if F.isBagFullText and F.isBagFullText(msg) then F.markBagFull(msg) end
 if F.resolveCrestPrompt then F.resolveCrestPrompt("Story start rejected, retry",true) end
-local retryStage=F.firstUnfinishedStage(S.getData())
+local retryStage=F.frontierLock(S.getData())
 local good2,msg2=tryStart(retryStage,1)
 if good2 then
 good,msg,usedStage,usedDiff=true,msg2,retryStage,1
@@ -6098,9 +6118,7 @@ if os.clock()-(farm.lastAutoKillCheck or 0)>=10 then
 farm.lastAutoKillCheck=os.clock()
 local gateNow=F.raidGateOpen()
 local desiredAuto=F.storyAutoDesired(data)
-if data and (data.raidAuto==true or data.storyAuto~=desiredAuto) then
 F.killGameAutos("Recommended guard")
-end
 if not gateNow and inRaid then F.leaveRaidForStory("guard, gate closed") end
 end
 F.secretBossCheck(false)
