@@ -1860,6 +1860,14 @@ raidRotate=false,
 raidPowerDiff=false,
 losses=0,
 restUntil=0,
+recBackoffUntil=0,
+recLastWins=nil,
+recWinsAtRaid=nil,
+recWasInRaid=false,
+recFellCounted=false,
+recSettled=false,
+recFails=0,
+recActivity="idle",
 }
 F.farmLoops={claim=false,hatch=false,afk=false,raid=false,summon=false,bestHeroes=false,bestPet=false,bestGear=false,level80=false,dupe5=false,gear5=false,priority=false,elemRush=false,bossRush=false,worldBoss=false,guildBoss=false,secretBoss=false,specials=false,gearAbilities=false,chapterRun=false,waveFarm=false,arena=false,recovery=false}
 UI.farmUiRefs={}
@@ -2195,6 +2203,19 @@ end)
 return a,c
 end
 function F.startRaidOnce()
+local gateOpen,gateReason=F.raidGateOpen()
+if not gateOpen then
+farm.recActivity="Raid locked: "..gateReason
+F.refreshFarmStatus("recommended bootstrap, raid locked: "..gateReason)
+if F.recommendedStatus then F.recommendedStatus() end
+return false,false
+end
+if farm.recommended then
+local rd=S.getData()
+farm.recWinsAtRaid=rd and tonumber(rd.raidWins) or 0
+farm.recFellCounted=false
+farm.recActivity="Raid Arsenal Normal"
+end
 if farm.raidRotate then
 local a=F.raidBossList()
 farm.raidBossIndex=farm.raidBossIndex%#a+1
@@ -2250,6 +2271,9 @@ c=20
 end
 if b then
 F.refreshFarmStatus("raid in progress")
+elseif farm.recommended and not F.raidGateOpen() then
+local _,gr=F.raidGateOpen()
+F.refreshFarmStatus("bootstrap: story and leveling, raid locked ("..gr..")")
 elseif farm.priority then
 elseif a>=c then
 F.startRaidOnce()
@@ -2341,6 +2365,11 @@ UI.summonToggle.set(false)
 end
 F.refreshFarmStatus("summon stopped, gems "..f
 .." below "..(5000+farm.gemFloor))
+break
+end
+elseif farm.recommended and not select(4,F.recPhase(j)) and F.recHasLegendaryCarry(j) then
+F.refreshFarmStatus("bootstrap: saving gems, Legendary carry owned, raid locked until ready")
+if not F.waitWhile(45,"summon")then
 break
 end
 else
@@ -2488,6 +2517,53 @@ for _,id in ipairs(data.team) do total=total+(byId[id] or 0) end
 end
 return total
 end
+function F.recStats(data)
+local power=F.teamPower(data)
+local minLv,avgLv,count=0,0,0
+if data and type(data.team)=="table" and #data.team>0 then
+minLv=999
+local sum=0
+for _,id in ipairs(data.team) do
+local lv=F.heroLevel(data,id)
+sum=sum+lv
+count=count+1
+if lv<minLv then minLv=lv end
+end
+avgLv=count>0 and math.floor(sum/count+0.5) or 0
+if minLv==999 then minLv=0 end
+end
+local ready=power>=30000 and minLv>=40
+local reason="raid ready"
+if power<30000 then reason="power "..power.." of 30000"
+elseif minLv<20 then reason="hero level "..minLv.." too low, need 40"
+elseif minLv<40 then reason="min hero level "..minLv.." of 40"
+elseif avgLv<40 then reason="avg hero level "..avgLv.." of 40" end
+return power,minLv,avgLv,ready,reason
+end
+function F.recPhase(data)
+local power,minLv,avgLv,ready,reason=F.recStats(data)
+if os.clock()<(farm.recBackoffUntil or 0) then
+return "Bootstrap (raid backoff)",power,minLv,avgLv,false,reason
+end
+if not ready then
+return "Phase 1 Bootstrap",power,minLv,avgLv,false,reason
+end
+if farm.recSettled then
+return "Phase 3 Settle",power,minLv,avgLv,true,reason
+end
+return "Phase 2 Raid Ready",power,minLv,avgLv,true,reason
+end
+function F.raidGateOpen()
+if not farm.recommended then return true,"manual" end
+local _,_,_,ready,reason=F.recPhase(S.getData())
+return ready,reason
+end
+function F.recHasLegendaryCarry(data)
+for _,h in ipairs(F.rankedHeroes(data)) do
+if h.role=="dps" and (h.rarity or 0)>=5 then return true end
+end
+return false
+end
 F.rankedHeroes=function(d)
 local c={}
 if not d or type(d.owned)~="table"then
@@ -2521,12 +2597,13 @@ e(a)
 end
 end
 table.sort(c,function(a,b)
-local ra=(a.rarity or 0)*100000000+a.power
-local rb=(b.rarity or 0)*100000000+b.power
-if ra==rb then
-return a.id<b.id
+if a.power~=b.power then
+return a.power>b.power
 end
-return ra>rb
+if (a.rarity or 0)~=(b.rarity or 0) then
+return (a.rarity or 0)>(b.rarity or 0)
+end
+return a.id<b.id
 end)
 return c
 end
@@ -3531,13 +3608,23 @@ if F.resting()then
 F.setCardStatus("priority","Resting after losses")
 else
 local a=nil
+local recReady=true
+if farm.recommended then
+local _,_,_,rdy=F.recPhase(S.getData())
+recReady=rdy
+end
 for _,b in ipairs(F.priorityModes)do
 local c=farm[b.flag]
 if b.flag=="storyPriority"then
 c=farm.storyMode~=false
 end
+if farm.recommended and not recReady and b.flag~="storyPriority" then
+c=false
+end
+local cd=b.cooldown
+if farm.recommended and not recReady and b.flag=="storyPriority" then cd=60 end
 local d=F.priorityLast[b.flag]or 0
-if c and os.clock()-d>=b.cooldown then
+if c and os.clock()-d>=cd then
 a=b
 break
 end
@@ -3548,7 +3635,7 @@ F.setCardStatus("priority","Running "..a.label)
 F.refreshFarmStatus("priority: "..a.label)
 pcall(a.action)
 else
-F.setCardStatus("priority","Waiting for a ready mode")
+F.setCardStatus("priority",farm.recommended and not recReady and "Bootstrap: Story first, raid locked" or "Waiting for a ready mode")
 end
 end
 if not F.waitWhile(math.random(20,40),"priority")then
@@ -4371,26 +4458,48 @@ farm.raidPowerDiff=a
 F.refreshFarmStatus()
 end)
 S.note(UI.rotationCard,"Rotation cycles the Raid boss each start. Power difficulty picks NORMAL, NIGHTMARE, or ABYSS from team power.",200,40)
-UI.recommendedCard=S.card(UI.farmLeft,UDim2.new(1,0,0,282),UDim2.new(0,0,0,0))
+UI.recommendedCard=S.card(UI.farmLeft,UDim2.new(1,0,0,336),UDim2.new(0,0,0,0))
 UI.recommendedCard.LayoutOrder=2
 S.cardHeader(UI.recommendedCard,"Recommended Setting")
 UI.cardStatus.recommended=S.statusBlock(UI.recommendedCard,56)
-S.toggleRowLabel(UI.recommendedCard,"Recommended AFK Preset",112)
+UI.cardStatus.recommended.Size=UDim2.new(1,-36,0,66)
+S.toggleRowLabel(UI.recommendedCard,"Recommended AFK Preset",146)
 function F.recommendedStatus()
 if not farm.recommended then
-UI.cardStatus.recommended.Text="Off. One toggle: story bootstrap, raid loop, summon x50, upgrades, AFK."
+UI.cardStatus.recommended.Text="Off. One toggle: Phase 1 Bootstrap story and leveling, Phase 2 Raid Ready at 30000 power and lv40, Phase 3 Settle raid and summon."
 return
 end
 local data=S.getData()
 local gems=data and tonumber(data.gems) or 0
-local power=F.teamPower(data)
-local phase="Raid Loop"
-if power>0 and power<25000 then phase="Bootstrap Story"
-elseif gems>=5000 then phase="Summoning" end
-UI.cardStatus.recommended.Text=phase.." | power "..power.." | gems "..gems.." | pulls "..farm.summonPulls.." | summon spending ACTIVE, eat Taiyaki manually for +10% gems"
+local phase,power,minLv,avgLv,ready,reason=F.recPhase(data)
+local activity=farm.recActivity or "checking"
+local nextStep
+local backoffLeft=math.ceil((farm.recBackoffUntil or 0)-os.clock())
+if backoffLeft>0 then
+nextStep="raid retry in "..math.ceil(backoffLeft/60).." min after defeat, back to story"
+elseif not ready then
+nextStep="raid locked, unlock at 30000 power and min lv40 ("..reason..")"
+elseif phase=="Phase 3 Settle" then
+nextStep="raid loop, summon x50 at 5000 gems"
+else
+nextStep="start Raid Arsenal Normal, first win settles account"
+end
+UI.cardStatus.recommended.Text=phase.." | power "..power.."/30000 | lv min "..minLv.." avg "..avgLv.." | Now: "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | Taiyaki manual +10% gems"
+end
+function F.gemsReady(data)
+return data and (tonumber(data.gems) or 0)>=5000
 end
 function F.applyRecommended(state)
 farm.recommended=state
+if state then
+local rd=S.getData()
+farm.recLastWins=rd and tonumber(rd.raidWins) or 0
+farm.recSettled=(farm.recLastWins or 0)>0
+farm.recBackoffUntil=0
+farm.recFails=0
+farm.recWasInRaid=false
+farm.recActivity="checking team, equip best, story and leveling first"
+end
 farm.battle=state
 if UI.battleToggle then UI.battleToggle.set(state) end
 F.fireSetting("auto",state)
@@ -4454,19 +4563,66 @@ if state and not F.farmLoops.recommended then
 F.farmLoops.recommended=true
 task.spawn(function()
 while S.alive and farm.recommended do
+local data=S.getData()
+local wins=data and tonumber(data.raidWins) or farm.recLastWins or 0
+if farm.recLastWins~=nil and wins>farm.recLastWins then
+farm.recSettled=true
+farm.recBackoffUntil=0
+farm.recFails=0
+farm.recActivity="raid won, settle loop"
+F.refreshFarmStatus("recommended: raid win recorded, Phase 3 Settle")
+end
+farm.recLastWins=wins
+local readable,inRaid=F.inRaidNow()
+local fell=false
+pcall(function()
+local pg=game:GetService("Players").LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if pg then
+for _,obj in ipairs(pg:GetDescendants()) do
+if obj:IsA("TextLabel") and obj.Visible and string.find(string.upper(obj.Text or ""),"YOUR TEAM FELL",1,true) then
+fell=true
+break
+end
+end
+end
+end)
+local phase,_,_,_,ready=F.recPhase(data)
+if fell and not farm.recFellCounted then
+farm.recFellCounted=true
+farm.recFails=farm.recFails+1
+farm.recBackoffUntil=os.clock()+600
+farm.recActivity="team fell in raid, back to bootstrap"
+F.refreshFarmStatus("recommended: raid defeat, raid backoff 10 min, story and leveling")
+pcall(function() F.invokeRemote("Revive","giveup") end)
+elseif farm.recWasInRaid and readable and not inRaid and farm.recWinsAtRaid~=nil and wins<=farm.recWinsAtRaid and not fell then
+farm.recFails=farm.recFails+1
+farm.recBackoffUntil=os.clock()+600
+farm.recWinsAtRaid=nil
+farm.recActivity="raid ended without win, back to bootstrap"
+F.refreshFarmStatus("recommended: raid no win, raid backoff 10 min, story and leveling")
+elseif not ready then
+farm.recActivity="Story Progress, leveling, equip best"
+elseif inRaid then
+farm.recActivity="Raid Arsenal Normal in progress"
+elseif F.gemsReady(data) then
+farm.recActivity="summon x50 ready"
+else
+farm.recActivity="Raid Arsenal Normal loop"
+end
+farm.recWasInRaid=inRaid
 F.recommendedStatus()
-task.wait(15)
+task.wait(3)
 end
 F.farmLoops.recommended=false
 F.recommendedStatus()
 end)
 end
 end
-UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,130),false,
+UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"New account recipe: story until raid-ready, Arsenal Horror Normal loop, role team and gear, level 80 awaken, dupe +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Summon spends 5000 gems per pull. Eat Taiyaki manually, food use pathway not verified.",156,110)
+S.note(UI.recommendedCard,"Phased recipe: Phase 1 Bootstrap story, leveling, equip best, no raid. Phase 2 Raid Ready at 30000 power and min lv40, Arsenal Horror Normal. Phase 3 Settle after first raid win. Defeat backs raid off 10 min. role team and gear, level 80 awaken, dupe +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Summon spends 5000 gems per pull. Eat Taiyaki manually, food use pathway not verified.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
