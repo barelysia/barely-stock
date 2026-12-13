@@ -1008,22 +1008,105 @@ ZIndex=5,
 },UI.content)
 UI.makeDraggable(UI.window,UI.dragHandle)
 UI.makeDraggable(UI.window,UI.sidebar)
+UI.sessionStart=os.clock()
 UI.reopen=new("TextButton",{
-BackgroundColor3=C.window,
+BackgroundColor3=Color3.fromRGB(0,0,0),
 BorderSizePixel=0,
 Size=UDim2.new(0,56,0,56),
-Position=UDim2.new(0,24,0.5,-28),
-Text="B",
-TextSize=24,
-TextColor3=C.text,
-Font=Enum.Font.GothamSSm,
-Visible=false,
+Position=UDim2.new(0,16,0.42,0),
+AnchorPoint=Vector2.new(0,0.5),
+Text="",
+AutoButtonColor=false,
+Visible=true,
+ZIndex=95,
 },UI.gui)
-S.corner(UI.reopen,14)
-S.stroke(UI.reopen)
-UI.makeDraggable(UI.reopen,UI.reopen,function()
-UI.window.Visible=true
-UI.reopen.Visible=false
+S.corner(UI.reopen,18)
+S.stroke(UI.reopen,Color3.fromRGB(207,207,207))
+for _,a in ipairs({{-13,-13},{2,-13},{-13,2},{2,2}})do
+local b=new("Frame",{
+BackgroundColor3=Color3.fromRGB(255,255,255),
+BorderSizePixel=0,
+Size=UDim2.new(0,11,0,11),
+Position=UDim2.new(0.5,a[1],0.5,a[2]),
+ZIndex=96,
+},UI.reopen)
+S.corner(b,3)
+end
+UI.statusPill=new("TextButton",{
+BackgroundColor3=Color3.fromRGB(0,0,0),
+BorderSizePixel=0,
+Size=UDim2.new(0,300,0,44),
+Position=UDim2.new(0.5,0,0,14),
+AnchorPoint=Vector2.new(0.5,0),
+Text="",
+AutoButtonColor=false,
+Visible=false,
+ZIndex=95,
+},UI.gui)
+S.corner(UI.statusPill,22)
+S.stroke(UI.statusPill)
+UI.pillBadge=new("Frame",{
+BackgroundColor3=C.cardAlt,
+BorderSizePixel=0,
+Size=UDim2.new(0,30,0,30),
+Position=UDim2.new(0,10,0.5,0),
+AnchorPoint=Vector2.new(0,0.5),
+ZIndex=96,
+},UI.statusPill)
+S.corner(UI.pillBadge,15)
+UI.pillBadgeText=S.label(UI.pillBadge,"B",UDim2.new(1,0,1,0),
+UDim2.new(0,0,0,0),15,Color3.fromRGB(255,255,255),true,
+Enum.TextXAlignment.Center)
+UI.pillBadgeText.ZIndex=97
+UI.pillTitle=S.label(UI.statusPill,"Barely Hub",UDim2.new(0,110,1,0),
+UDim2.new(0,50,0,0),14,C.text,true)
+UI.pillTitle.ZIndex=96
+UI.pillDot=new("Frame",{
+BackgroundColor3=C.green,
+BorderSizePixel=0,
+Size=UDim2.new(0,8,0,8),
+Position=UDim2.new(0,158,0.5,0),
+AnchorPoint=Vector2.new(0,0.5),
+ZIndex=96,
+},UI.statusPill)
+S.corner(UI.pillDot,4)
+UI.pillTimer=S.label(UI.statusPill,"00:00",UDim2.new(0,104,1,0),
+UDim2.new(1,-116,0,0),14,C.muted,true,Enum.TextXAlignment.Right)
+UI.pillTimer.ZIndex=96
+function UI.updatePillTimer()
+local a=math.max(0,math.floor(os.clock()
+-(S.sessionStart or UI.sessionStart)))
+if a>=3600 then
+UI.pillTimer.Text=string.format("%d:%02d:%02d",
+math.floor(a/3600),math.floor(a/60)%60,a%60)
+else
+UI.pillTimer.Text=string.format("%02d:%02d",
+math.floor(a/60),a%60)
+end
+end
+function UI.setMenuVisible(a)
+UI.window.Visible=a
+UI.statusPill.Visible=not a
+if not a then
+UI.updatePillTimer()
+if not UI.pillTimerRunning then
+UI.pillTimerRunning=true
+task.spawn(function()
+while UI.statusPill.Visible and S.alive~=false do
+UI.updatePillTimer()
+task.wait(1)
+end
+UI.pillTimerRunning=false
+end)
+end
+end
+end
+function UI.toggleMenu()
+UI.setMenuVisible(not UI.window.Visible)
+end
+UI.makeDraggable(UI.reopen,UI.reopen,UI.toggleMenu)
+S.connect(UI.statusPill.MouseButton1Click,function()
+UI.setMenuVisible(true)
 end)
 UI.watermarkBar=new("Frame",{
 BackgroundColor3=Color3.fromRGB(0,0,0),
@@ -1037,8 +1120,7 @@ UI.watermark=S.label(UI.watermarkBar,"Barely Hub | Anime Pixel Legends",
 UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),14,
 Color3.fromRGB(255,255,255),true,Enum.TextXAlignment.Center)
 S.connect(UI.hideButton.MouseButton1Click,function()
-UI.window.Visible=false
-UI.reopen.Visible=true
+UI.setMenuVisible(false)
 end)
 UI.home=UI.pages.Home
 UI.homeScroll=new("ScrollingFrame",{
@@ -1392,8 +1474,7 @@ UDim2.new(1,-36,0,44),UDim2.new(0,18,0,160))
 S.label(UI.settingsCard,"Stop All ends monitoring and closes this GUI.",
 UDim2.new(1,-36,0,20),UDim2.new(0,18,0,214),12,C.muted,false)
 S.connect(UI.hideMenuButton.MouseButton1Click,function()
-UI.window.Visible=false
-UI.reopen.Visible=true
+UI.setMenuVisible(false)
 end)
 S.alive=true
 function S.cleanup()
