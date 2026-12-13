@@ -332,6 +332,13 @@ set=function(i)
 c=i and true or false
 e()
 end,
+apply=function(i)
+c=i and true or false
+e()
+if d then
+d(c)
+end
+end,
 }
 end
 function S.timeText()
@@ -999,7 +1006,7 @@ b.text.TextColor3=a and C.text or C.muted
 b.dot.BackgroundColor3=a and C.accent or C.muted
 end
 end
-UI.tabNames={"Home","Farm","Monitor","Settings"}
+UI.tabNames={"Home","Farm","Profiles","Monitor","Settings"}
 for c,a in ipairs(UI.tabNames)do
 local b=new("TextButton",{
 BackgroundColor3=Color3.fromRGB(13,13,13),
@@ -3907,9 +3914,21 @@ F.startAfkLoop()
 end
 F.refreshFarmStatus()
 end)
+UI.cycleFields=UI.cycleFields or{}
 function F.cycleField(g,e,b,y,d)
 local f=1
 local h=S.field(g,e,b[1],y)
+UI.cycleFields[e]={button=h,options=b,set=function(v)
+for i,o in ipairs(b)do
+if o==v then
+f=i
+h.Text="   "..o
+if d then d(o,i)end
+return true
+end
+end
+return false
+end}
 UI.bindDropdown(h,
 function()return b end,
 function()return b[f]end,
@@ -4419,6 +4438,361 @@ F.startRaidLoop()
 end
 F.refreshFarmStatus()
 end)
+
+UI.stage("profiles-groups")
+F.profileDir="BarelyStockProfiles"
+F.profileSelected=nil
+F.profileAutoLoad=false
+genv.__BarelyProfiles=genv.__BarelyProfiles or{profiles={},autoload=nil}
+function F.profileFileOK()
+return writefile and readfile and isfile
+end
+function F.profilePath(a)
+return F.profileDir.."/"..a:gsub("[^%w%-_]","_")..".json"
+end
+function F.profileIndexPath()
+return F.profileDir.."/index.json"
+end
+function F.profileEnsureDir()
+if makefolder and isfolder then
+pcall(function()
+if not isfolder(F.profileDir)then makefolder(F.profileDir)end
+end)
+end
+end
+function F.profileNames()
+local a={}
+if F.profileFileOK()then
+F.profileEnsureDir()
+local ok,raw=pcall(readfile,F.profileIndexPath())
+if ok and type(raw)=="string"and raw~=""then
+local ok2,list=pcall(function()return HttpService:JSONDecode(raw)end)
+if ok2 and type(list)=="table"then
+for _,n in ipairs(list)do if type(n)=="string"then table.insert(a,n)end end
+end
+end
+if #a==0 and listfiles then
+local ok3,files=pcall(listfiles,F.profileDir)
+if ok3 and type(files)=="table"then
+for _,f in ipairs(files)do
+local n=tostring(f):match("([^/\\]+)%.json$")
+if n and n~="index"then table.insert(a,(n:gsub("_"," ")))end
+end
+end
+end
+else
+for n in pairs(genv.__BarelyProfiles.profiles)do table.insert(a,n)end
+end
+table.sort(a)
+return a
+end
+function F.profileWriteIndex(a)
+if F.profileFileOK()then
+F.profileEnsureDir()
+pcall(writefile,F.profileIndexPath(),HttpService:JSONEncode(a))
+end
+end
+function F.profileCapture(name)
+local skip={summonPulls=true,rushStarts=true,chapterRuns=true,losses=true,restUntil=true}
+local data={}
+for k,v in pairs(farm)do
+if not skip[k]and(type(v)=="boolean"or type(v)=="string"or type(v)=="number")then
+data[k]=v
+end
+end
+data.elemBoss=farm.elemBoss or"None"
+data.rushBoss=farm.rushBoss or"None"
+return{name=name,version=1,farm=data,autoAll=UI.autoAllToggle and UI.autoAllToggle.get()or false}
+end
+function F.profileSave(name)
+name=tostring(name or""):gsub("^%s+",""):gsub("%s+$",""):sub(1,32)
+if name==""then return false,"Enter a profile name first"end
+local profile=F.profileCapture(name)
+local json=HttpService:JSONEncode(profile)
+if F.profileFileOK()then
+F.profileEnsureDir()
+local ok,err=pcall(writefile,F.profilePath(name),json)
+if not ok then return false,"Save failed: "..tostring(err):sub(1,60)end
+local names=F.profileNames()
+local found=false
+for _,n in ipairs(names)do if n==name then found=true end end
+if not found then table.insert(names,name)end
+table.sort(names)
+F.profileWriteIndex(names)
+else
+genv.__BarelyProfiles.profiles[name]=json
+end
+F.profileSelected=name
+return true,"Saved profile "..name..(F.profileFileOK()and""or" (memory only, file API unavailable)")
+end
+function F.profileRead(name)
+local json=nil
+if F.profileFileOK()then
+local ok,raw=pcall(readfile,F.profilePath(name))
+if ok then json=raw end
+else
+json=genv.__BarelyProfiles.profiles[name]
+end
+if type(json)~="string"or json==""then return nil end
+local ok,data=pcall(function()return HttpService:JSONDecode(json)end)
+if ok and type(data)=="table"and type(data.farm)=="table"then return data end
+return nil
+end
+function F.profileDelete(name)
+if not name then return false,"Select a profile first"end
+if F.profileFileOK()then
+if delfile then pcall(delfile,F.profilePath(name))end
+local names={}
+for _,n in ipairs(F.profileNames())do if n~=name then table.insert(names,n)end end
+F.profileWriteIndex(names)
+else
+genv.__BarelyProfiles.profiles[name]=nil
+end
+if F.profileSelected==name then F.profileSelected=nil end
+if F.profileAutoLoadName()==name then F.profileSetAutoLoad(nil)end
+return true,"Deleted profile "..name
+end
+function F.profileAutoLoadName()
+if F.profileFileOK()then
+F.profileEnsureDir()
+local ok,raw=pcall(readfile,F.profileDir.."/autoload.txt")
+if ok and type(raw)=="string"then
+raw=raw:gsub("^%s+",""):gsub("%s+$","")
+if raw~=""then return raw end
+end
+return nil
+end
+return genv.__BarelyProfiles.autoload
+end
+function F.profileSetAutoLoad(name)
+F.profileAutoLoad=name~=nil
+if F.profileFileOK()then
+F.profileEnsureDir()
+if name then
+pcall(writefile,F.profileDir.."/autoload.txt",name)
+elseif delfile then
+pcall(delfile,F.profileDir.."/autoload.txt")
+else
+pcall(writefile,F.profileDir.."/autoload.txt","")
+end
+else
+genv.__BarelyProfiles.autoload=name
+end
+end
+function F.profileApply(profile)
+local d=profile.farm or{}
+local function tog(ref,val)
+if ref and val~=nil and ref.get()~=(val and true or false)then ref.apply(val)end
+end
+tog(UI.recommendedToggle,d.recommended)
+tog(UI.autoAllToggle,profile.autoAll)
+for k,v in pairs(d)do
+if type(v)=="string"or type(v)=="number"then farm[k]=v end
+end
+local function setText(btn,val)
+if btn and val~=nil then btn.Text="   "..tostring(val)end
+end
+setText(UI.storyPlanButton,farm.storyPlan)
+setText(UI.diffButton,farm.storyDiffMode)
+setText(UI.storyChapterButton,farm.storyChapter==0 and"Auto"or farm.storyChapter)
+setText(UI.storyStageButton,farm.storyStageSel==0 and"Auto"or farm.storyStageSel)
+setText(UI.raidBossButton,farm.raidBoss)
+setText(UI.raidDiffButton,F.raidDiffNames and F.raidDiffNames[farm.raidDiff]or farm.raidDiff)
+local banners=F.bannerList()
+setText(UI.bannerButton,banners[farm.bannerIndex]and banners[farm.bannerIndex].name or"Standard")
+setText(UI.gemFloorButton,farm.gemFloor)
+setText(UI.slot4Button,farm.slot4)
+if farm.elemBoss=="None"then farm.elemBoss=nil end
+if farm.rushBoss=="None"then farm.rushBoss=nil end
+setText(UI.elemBossButton,farm.elemBoss or"None")
+setText(UI.rushBossButton,farm.rushBoss or"None")
+local cycleVals={
+["Bank After Boss (0 = never)"]=tostring(farm.rushBankAfter),
+["Battle Speed"]=farm.battleSpeed,
+["Run Chapter"]=tostring(farm.runChapter),
+["Run Difficulty"]=tostring(farm.runDiff),
+["Run Limit (0 = endless)"]=tostring(farm.runLimit),
+["Reset After Wave"]=tostring(farm.waveResetAfter),
+["Opponent Power (%)"]=tostring(farm.arenaPower),
+["Session Fight Limit"]=tostring(farm.arenaLimit),
+["Keep Revives"]=tostring(farm.keepRevives),
+["Rest After Losses (0 = off)"]=tostring(farm.restAfterLosses),
+["Rest Duration (seconds)"]=tostring(farm.restDuration),
+["Mode"]=farm.modeTeamMode,
+["Saved Team"]=farm.modeTeamSlot==0 and"Current"or tostring(farm.modeTeamSlot),
+}
+for label,val in pairs(cycleVals)do
+local ref=UI.cycleFields and UI.cycleFields[label]
+if ref then ref.set(val)end
+end
+local map={
+raid=UI.raidToggle,summon=UI.summonToggle,claim=UI.claimToggle,hatch=UI.hatchToggle,
+bestHeroes=UI.bestHeroToggle,bestPet=UI.bestPetToggle,bestGear=UI.bestGearToggle,
+level80=UI.level80Toggle,dupe5=UI.dupe5Toggle,gear5=UI.gear5Toggle,battle=UI.battleToggle,
+afk=UI.afkToggle,priority=UI.priorityToggle,elemRush=UI.elemToggle,elemUseKeys=UI.elemKeysToggle,
+bossRush=UI.rushToggle,worldBoss=UI.worldBossToggle,guildBoss=UI.guildToggle,
+secretBoss=UI.secretToggle,specials=UI.specialsToggle,gearAbilities=UI.gearAbilitiesToggle,
+chapterRun=UI.chapterToggle,waveFarm=UI.waveToggle,arena=UI.arenaToggle,
+retryDefeat=UI.retryToggle,useRevive=UI.reviveToggle,raidRotate=UI.rotateToggle,
+raidPowerDiff=UI.powerDiffToggle,
+}
+for k,ref in pairs(map)do tog(ref,d[k])end
+if d.storyMode~=nil then F.applyStoryMode(d.storyMode,true)end
+F.refreshFarmStatus("profile loaded")
+end
+function F.profileLoad(name)
+if not name then return false,"Select a profile first"end
+local profile=F.profileRead(name)
+if not profile then return false,"Profile not found: "..name end
+F.profileSelected=name
+F.profileApply(profile)
+return true,"Loaded profile "..name
+end
+UI.profilesPage=UI.pages.Profiles
+UI.profilesScroll=new("ScrollingFrame",{
+BackgroundTransparency=1,BorderSizePixel=0,Size=UDim2.new(1,0,1,0),
+ScrollBarThickness=4,ScrollBarImageColor3=Color3.fromRGB(51,51,51),
+CanvasSize=UDim2.new(0,0,0,0),AutomaticCanvasSize=Enum.AutomaticSize.Y,
+},UI.profilesPage)
+UI.profilesCard=S.card(UI.profilesScroll,UDim2.new(1,-8,0,470),UDim2.new(0,0,0,0))
+S.cardHeader(UI.profilesCard,"Profiles")
+UI.cardStatus.profiles=S.statusBlock(UI.profilesCard,56)
+S.label(UI.profilesCard,"Profile Name",UDim2.new(1,-36,0,18),UDim2.new(0,18,0,112),13,C.text,false)
+UI.profileNameBox=new("TextBox",{
+BackgroundColor3=Color3.fromRGB(15,15,15),BorderSizePixel=0,
+Size=UDim2.new(1,-36,0,44),Position=UDim2.new(0,18,0,134),
+Text="",PlaceholderText="   e.g. New Account AFK",TextSize=13,TextColor3=C.text,
+PlaceholderColor3=C.muted,Font=Enum.Font.Gotham,TextXAlignment=Enum.TextXAlignment.Left,
+ClearTextOnFocus=false,
+},UI.profilesCard)
+S.corner(UI.profileNameBox,9)
+S.stroke(UI.profileNameBox)
+UI.profileSaveButton=S.button(UI.profilesCard,"Save Current Settings",
+UDim2.new(1,-36,0,42),UDim2.new(0,18,0,190))
+UI.profilePickButton=S.field(UI.profilesCard,"Saved Profile","None",244)
+UI.profileLoadButton=S.button(UI.profilesCard,"Load Profile",
+UDim2.new(0.5,-24,0,42),UDim2.new(0,18,0,322))
+UI.profileDeleteButton=S.button(UI.profilesCard,"Delete Profile",
+UDim2.new(0.5,-24,0,42),UDim2.new(0.5,6,0,322))
+S.toggleRowLabel(UI.profilesCard,"Auto Load on Start",376)
+function F.profileStatus(msg)
+if UI.cardStatus.profiles then UI.cardStatus.profiles.Text=msg end
+end
+function F.profileRefreshPick()
+local names=F.profileNames()
+if F.profileSelected and not table.find(names,F.profileSelected)then
+F.profileSelected=names[1]
+end
+if not F.profileSelected then F.profileSelected=names[1]end
+UI.profilePickButton.Text="   "..(F.profileSelected or"None")
+UI.profileNameBox.Text=F.profileSelected or UI.profileNameBox.Text
+return names
+end
+UI.bindDropdown(UI.profilePickButton,
+function()
+local names=F.profileNames()
+if #names==0 then return{"None"}end
+return names
+end,
+function()return F.profileSelected or"None"end,
+function(_,a)
+if a~="None"then
+F.profileSelected=a
+UI.profileNameBox.Text=a
+F.profileStatus("Selected profile "..a)
+end
+end)
+S.connect(UI.profileSaveButton.MouseButton1Click,function()
+local ok,msg=F.profileSave(UI.profileNameBox.Text)
+F.profileRefreshPick()
+F.profileStatus(msg)
+end)
+S.connect(UI.profileLoadButton.MouseButton1Click,function()
+local ok,msg=F.profileLoad(F.profileSelected)
+F.profileStatus(msg)
+end)
+S.connect(UI.profileDeleteButton.MouseButton1Click,function()
+local ok,msg=F.profileDelete(F.profileSelected)
+F.profileRefreshPick()
+if UI.profileAutoToggle then UI.profileAutoToggle.set(F.profileAutoLoadName()~=nil)end
+F.profileStatus(msg)
+end)
+UI.profileAutoToggle=S.toggle(UI.profilesCard,UDim2.new(1,-18,0,394),false,
+function(a)
+if a then
+if not F.profileSelected then
+F.profileStatus("Save or select a profile first")
+UI.profileAutoToggle.set(false)
+return
+end
+F.profileSetAutoLoad(F.profileSelected)
+F.profileStatus("Auto load on start: "..F.profileSelected)
+else
+F.profileSetAutoLoad(nil)
+F.profileStatus("Auto load on start off")
+end
+end)
+S.note(UI.profilesCard,"Profiles save every Farm toggle and dropdown, including Recommended Setting. Stored on this device in BarelyStockProfiles when file access is available.",420,42)
+F.profileRefreshPick()
+local autoName=F.profileAutoLoadName()
+if autoName then
+F.profileSelected=autoName
+UI.profileAutoToggle.set(true)
+F.profileRefreshPick()
+F.profileStatus("Auto load on start: "..autoName)
+else
+F.profileStatus(F.profileFileOK()and"Off. Save a profile, then enable auto load."or"Off. File API unavailable, profiles stay in memory this session.")
+end
+function F.farmGroup(parent,title,cards,expanded,order)
+local header=new("TextButton",{
+BackgroundColor3=C.cardAlt,BorderSizePixel=0,Size=UDim2.new(1,0,0,40),
+Text="",AutoButtonColor=false,LayoutOrder=order,
+},parent)
+S.corner(header,10)
+S.stroke(header)
+local label=S.label(header,title,UDim2.new(1,-60,1,0),UDim2.new(0,16,0,0),14,C.text,true)
+label.TextTruncate=Enum.TextTruncate.None
+local chev=S.label(header,expanded and"v"or">",UDim2.new(0,32,1,0),
+UDim2.new(1,-40,0,0),14,C.muted,true,Enum.TextXAlignment.Center)
+local state={open=expanded}
+for i,card in ipairs(cards)do
+card.Parent=parent
+card.LayoutOrder=order+i
+card.Visible=expanded
+end
+S.connect(header.MouseButton1Click,function()
+state.open=not state.open
+chev.Text=state.open and"v"or">"
+for _,card in ipairs(cards)do card.Visible=state.open end
+end)
+return order+#cards+1
+end
+local leftOrder=1
+leftOrder=F.farmGroup(UI.farmLeft,"Recommended",
+{UI.farmCard,UI.recommendedCard},true,leftOrder)
+leftOrder=F.farmGroup(UI.farmLeft,"Play Modes",
+{UI.priorityCard,UI.storyCard,UI.raidCard,UI.rotationCard,UI.elemCard,UI.rushCard},true,leftOrder)
+local rightOrder=1
+rightOrder=F.farmGroup(UI.farmRight,"Play Modes (continued)",
+{UI.bossesCard,UI.chapterCard,UI.waveCard,UI.arenaCard},true,rightOrder)
+rightOrder=F.farmGroup(UI.farmRight,"Battle",
+{UI.battleCard,UI.recoveryCard,UI.modeTeamsCard},false,rightOrder)
+rightOrder=F.farmGroup(UI.farmRight,"Summon and Rewards",
+{UI.summonCard,UI.rewardsCard},false,rightOrder)
+rightOrder=F.farmGroup(UI.farmRight,"Equip and Upgrades",
+{UI.equipCard,UI.upgradesCard},false,rightOrder)
+rightOrder=F.farmGroup(UI.farmRight,"Session",
+{UI.sessionCard},false,rightOrder)
+if autoName then
+task.spawn(function()
+task.wait(2)
+if not S.alive then return end
+local ok,msg=F.profileLoad(autoName)
+F.profileStatus(ok and("Auto-loaded profile "..autoName)or msg)
+if ok then S.notify("Barely Hub","Profile loaded: "..autoName)end
+end)
+end
+
 S.sessionStart=os.clock()
 S.frameCount=0
 S.fpsTimer=0
