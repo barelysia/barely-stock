@@ -43,6 +43,8 @@ local function notify(title, text)
 	end)
 end
 
+notify("Barely Stock", "Loading GUI...")
+
 -- Palette matched to the reference style: near-black window, lighter
 -- sidebar, dark cards, muted labels, white values.
 local C = {
@@ -835,7 +837,14 @@ local function readInventory()
 	return payload
 end
 
+-- UI control registry: keeps top-level local count under the Luau
+-- chunk limit; construction controls live here instead of locals.
+local UI = {}
+
 -- Window construction.
+if not LocalPlayer then
+	LocalPlayer = Players.PlayerAdded:Wait()
+end
 local guiParent = nil
 pcall(function()
 	if gethui then
@@ -920,15 +929,15 @@ new("Frame", {
 	Position = UDim2.new(1, -1, 0, 0),
 }, sidebar)
 
-local logoBox = new("Frame", {
+UI.logoBox = new("Frame", {
 	BackgroundColor3 = C.cardAlt,
 	BorderSizePixel = 0,
 	Size = UDim2.new(0, 38, 0, 38),
 	Position = UDim2.new(0, 16, 0, 16),
 }, sidebar)
-corner(logoBox, 10)
-stroke(logoBox)
-label(logoBox, "B", UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0),
+corner(UI.logoBox, 10)
+stroke(UI.logoBox)
+label(UI.logoBox, "B", UDim2.new(1, 0, 1, 0), UDim2.new(0, 0, 0, 0),
 	20, C.accent, true, Enum.TextXAlignment.Center)
 label(sidebar, "Barely Stock", UDim2.new(1, -70, 0, 22),
 	UDim2.new(0, 64, 0, 16), 16, C.text, true)
@@ -941,17 +950,17 @@ local content = new("Frame", {
 	Position = UDim2.new(0, 180, 0, 0),
 }, window)
 
-local titleGlyph = new("Frame", {
+UI.titleGlyph = new("Frame", {
 	BackgroundColor3 = C.accent,
 	BorderSizePixel = 0,
 	Size = UDim2.new(0, 5, 0, 22),
 	Position = UDim2.new(0, 22, 0, 20),
 }, content)
-corner(titleGlyph, 2)
+corner(UI.titleGlyph, 2)
 local pageTitle = label(content, "Home", UDim2.new(1, -110, 0, 34),
 	UDim2.new(0, 38, 0, 14), 24, C.text, true)
 
-local hideButton = button(content, "Hide", UDim2.new(0, 64, 0, 36),
+UI.hideButton = button(content, "Hide", UDim2.new(0, 64, 0, 36),
 	UDim2.new(1, -84, 0, 14))
 
 local pages = {}
@@ -1017,26 +1026,26 @@ for index, name in ipairs(tabNames) do
 	pages[name] = page
 end
 
-local accountChip = new("Frame", {
+UI.accountChip = new("Frame", {
 	BackgroundColor3 = C.card,
 	BorderSizePixel = 0,
 	Size = UDim2.new(1, -20, 0, 52),
 	Position = UDim2.new(0, 10, 1, -64),
 }, sidebar)
-corner(accountChip, 10)
-stroke(accountChip)
-local chipAvatar = new("ImageLabel", {
+corner(UI.accountChip, 10)
+stroke(UI.accountChip)
+UI.chipAvatar = new("ImageLabel", {
 	BackgroundColor3 = C.cardAlt,
 	BorderSizePixel = 0,
 	Size = UDim2.new(0, 34, 0, 34),
 	Position = UDim2.new(0, 9, 0.5, 0),
 	AnchorPoint = Vector2.new(0, 0.5),
 	Image = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=100&h=100",
-}, accountChip)
-corner(chipAvatar, 9)
-label(accountChip, LocalPlayer.Name, UDim2.new(1, -58, 0, 18),
+}, UI.accountChip)
+corner(UI.chipAvatar, 9)
+label(UI.accountChip, LocalPlayer.Name, UDim2.new(1, -58, 0, 18),
 	UDim2.new(0, 52, 0, 8), 13, C.text, true)
-label(accountChip, "Anime Pixel Legends", UDim2.new(1, -58, 0, 15),
+label(UI.accountChip, "Anime Pixel Legends", UDim2.new(1, -58, 0, 15),
 	UDim2.new(0, 52, 0, 28), 11, C.muted, false)
 
 -- Dragging by the title area, touch friendly.
@@ -1075,13 +1084,13 @@ local function makeDraggable(frame, handle, onTap)
 	end)
 end
 
-local dragHandle = new("Frame", {
+UI.dragHandle = new("Frame", {
 	BackgroundTransparency = 1,
 	Size = UDim2.new(1, -100, 0, 58),
 	Position = UDim2.new(0, 0, 0, 0),
 	ZIndex = 5,
 }, content)
-makeDraggable(window, dragHandle)
+makeDraggable(window, UI.dragHandle)
 makeDraggable(window, sidebar)
 
 -- Floating reopen button, shown while the window is hidden.
@@ -1108,14 +1117,14 @@ local watermark = label(gui, "Barely Stock | Anime Pixel Legends",
 	Color3.fromRGB(220, 220, 228), false)
 watermark.TextStrokeTransparency = 0.4
 
-connect(hideButton.MouseButton1Click, function()
+connect(UI.hideButton.MouseButton1Click, function()
 	window.Visible = false
 	reopen.Visible = true
 end)
 
 -- Home tab.
 local home = pages.Home
-local homeScroll = new("ScrollingFrame", {
+UI.homeScroll = new("ScrollingFrame", {
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	Size = UDim2.new(1, 0, 1, 0),
@@ -1127,24 +1136,24 @@ local homeScroll = new("ScrollingFrame", {
 new("UIListLayout", {
 	Padding = UDim.new(0, 16),
 	SortOrder = Enum.SortOrder.LayoutOrder,
-}, homeScroll)
-local accountCard = card(homeScroll, UDim2.new(1, -8, 0, 148), UDim2.new(0, 0, 0, 0))
-accountCard.LayoutOrder = 1
+}, UI.homeScroll)
+UI.accountCard = card(UI.homeScroll, UDim2.new(1, -8, 0, 148), UDim2.new(0, 0, 0, 0))
+UI.accountCard.LayoutOrder = 1
 local avatar = new("ImageLabel", {
 	BackgroundColor3 = C.cardAlt,
 	BorderSizePixel = 0,
 	Size = UDim2.new(0, 52, 0, 52),
 	Position = UDim2.new(0, 18, 0, 16),
 	Image = "rbxthumb://type=AvatarHeadShot&id=" .. LocalPlayer.UserId .. "&w=100&h=100",
-}, accountCard)
+}, UI.accountCard)
 corner(avatar, 26)
-label(accountCard, LocalPlayer.Name, UDim2.new(1, -220, 0, 26),
+label(UI.accountCard, LocalPlayer.Name, UDim2.new(1, -220, 0, 26),
 	UDim2.new(0, 84, 0, 18), 19, C.text, true)
-label(accountCard, "Anime Pixel Legends", UDim2.new(1, -220, 0, 18),
+label(UI.accountCard, "Anime Pixel Legends", UDim2.new(1, -220, 0, 18),
 	UDim2.new(0, 84, 0, 46), 13, C.muted, false)
-local sessionLabel = label(accountCard, "0m 00s", UDim2.new(0, 110, 0, 26),
+UI.sessionLabel = label(UI.accountCard, "0m 00s", UDim2.new(0, 110, 0, 26),
 	UDim2.new(1, -128, 0, 18), 18, C.text, true, Enum.TextXAlignment.Right)
-label(accountCard, "SESSION", UDim2.new(0, 110, 0, 14),
+label(UI.accountCard, "SESSION", UDim2.new(0, 110, 0, 14),
 	UDim2.new(1, -128, 0, 46), 10, C.muted, false, Enum.TextXAlignment.Right)
 
 local function meter(parent, xScale, caption)
@@ -1168,12 +1177,12 @@ local function meter(parent, xScale, caption)
 	return value, fill
 end
 
-local fpsValue, fpsFill = meter(accountCard, 0, "FRAME RATE")
-local pingValue, pingFill = meter(accountCard, 0.5, "PING")
+local fpsValue, fpsFill = meter(UI.accountCard, 0, "FRAME RATE")
+local pingValue, pingFill = meter(UI.accountCard, 0.5, "PING")
 
-local statsCard = card(homeScroll, UDim2.new(1, -8, 0, 320), UDim2.new(0, 0, 0, 0))
-statsCard.LayoutOrder = 2
-label(statsCard, "Game stats", UDim2.new(1, -36, 0, 26),
+UI.statsCard = card(UI.homeScroll, UDim2.new(1, -8, 0, 320), UDim2.new(0, 0, 0, 0))
+UI.statsCard.LayoutOrder = 2
+label(UI.statsCard, "Game stats", UDim2.new(1, -36, 0, 26),
 	UDim2.new(0, 18, 0, 14), 17, C.text, true)
 local statDefs = {
 	{ "GEMS", "gems" },
@@ -1190,8 +1199,8 @@ for index, def in ipairs(statDefs) do
 	local col = (index - 1) % 2
 	local row = math.floor((index - 1) / 2)
 	local x = UDim2.new(col * 0.5, 18, 0, 56 + row * 64)
-	label(statsCard, def[1], UDim2.new(0.5, -36, 0, 14), x, 10, C.muted, false)
-	statLabels[def[2]] = label(statsCard, "0", UDim2.new(0.5, -36, 0, 30),
+	label(UI.statsCard, def[1], UDim2.new(0.5, -36, 0, 14), x, 10, C.muted, false)
+	statLabels[def[2]] = label(UI.statsCard, "0", UDim2.new(0.5, -36, 0, 30),
 		UDim2.new(col * 0.5, 18, 0, 72 + row * 64), 21, C.text, true)
 end
 
@@ -1220,9 +1229,9 @@ end
 local stock = pages.Stock
 local stockRefresh = button(stock, "Refresh", UDim2.new(0, 110, 0, 36),
 	UDim2.new(1, -110, 0, 0))
-local stockStatus = label(stock, "Secret and Limited first, then pets and heroes.",
+UI.stockStatus = label(stock, "Secret and Limited first, then pets and heroes.",
 	UDim2.new(1, -126, 0, 36), UDim2.new(0, 4, 0, 0), 13, C.muted, false)
-local stockScroll = new("ScrollingFrame", {
+UI.stockScroll = new("ScrollingFrame", {
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	Size = UDim2.new(1, 0, 1, -48),
@@ -1232,16 +1241,16 @@ local stockScroll = new("ScrollingFrame", {
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
 }, stock)
-local stockLayout = new("UIListLayout", {
+UI.stockLayout = new("UIListLayout", {
 	Padding = UDim.new(0, 8),
 	SortOrder = Enum.SortOrder.LayoutOrder,
-}, stockScroll)
+}, UI.stockScroll)
 
 local function stockSection(title, items, order)
 	if #items == 0 then
 		return order
 	end
-	local header = label(stockScroll, title, UDim2.new(1, -8, 0, 26),
+	local header = label(UI.stockScroll, title, UDim2.new(1, -8, 0, 26),
 		UDim2.new(0, 4, 0, 0), 15, C.accent, true)
 	header.LayoutOrder = order
 	order = order + 1
@@ -1251,7 +1260,7 @@ local function stockSection(title, items, order)
 			BorderSizePixel = 0,
 			Size = UDim2.new(1, -8, 0, 48),
 			LayoutOrder = order,
-		}, stockScroll)
+		}, UI.stockScroll)
 		corner(row, 10)
 		stroke(row)
 		if item.icon then
@@ -1278,11 +1287,11 @@ end
 local function refreshStock()
 	local ok, payload = pcall(readInventory)
 	if not ok or type(payload) ~= "table" then
-		stockStatus.Text = "Could not read inventory yet."
+		UI.stockStatus.Text = "Could not read inventory yet."
 		return
 	end
-	for _, child in ipairs(stockScroll:GetChildren()) do
-		if child ~= stockLayout then
+	for _, child in ipairs(UI.stockScroll:GetChildren()) do
+		if child ~= UI.stockLayout then
 			child:Destroy()
 		end
 	end
@@ -1304,11 +1313,11 @@ local function refreshStock()
 	order = stockSection("Pets", pets, order)
 	order = stockSection("Heroes", heroes, order)
 	if order == 1 then
-		local empty = label(stockScroll, "No stock items found yet.",
+		local empty = label(UI.stockScroll, "No stock items found yet.",
 			UDim2.new(1, -8, 0, 30), UDim2.new(0, 4, 0, 0), 14, C.muted, false)
 		empty.LayoutOrder = 1
 	end
-	stockStatus.Text = "Updated " .. timeText()
+	UI.stockStatus.Text = "Updated " .. timeText()
 end
 
 connect(stockRefresh.MouseButton1Click, function()
@@ -1317,16 +1326,16 @@ end)
 
 -- Monitor tab.
 local monitor = pages.Monitor
-local monitorCard = card(monitor, UDim2.new(1, 0, 0, 330), UDim2.new(0, 0, 0, 0))
-label(monitorCard, "Dashboard Sync", UDim2.new(1, -36, 0, 26),
+UI.monitorCard = card(monitor, UDim2.new(1, 0, 0, 330), UDim2.new(0, 0, 0, 0))
+label(UI.monitorCard, "Dashboard Sync", UDim2.new(1, -36, 0, 26),
 	UDim2.new(0, 18, 0, 14), 17, C.text, true)
-label(monitorCard, "Enable Monitoring", UDim2.new(1, -130, 0, 30),
+label(UI.monitorCard, "Enable Monitoring", UDim2.new(1, -130, 0, 30),
 	UDim2.new(0, 18, 0, 56), 15, C.text, false)
-local monitorStatus = label(monitorCard, "Status: Off",
+UI.monitorStatus = label(UI.monitorCard, "Status: Off",
 	UDim2.new(1, -36, 0, 20), UDim2.new(0, 18, 0, 90), 13, C.muted, false)
-label(monitorCard, "Server URL", UDim2.new(1, -36, 0, 18),
+label(UI.monitorCard, "Server URL", UDim2.new(1, -36, 0, 18),
 	UDim2.new(0, 18, 0, 122), 12, C.muted, false)
-local urlBox = new("TextBox", {
+UI.urlBox = new("TextBox", {
 	BackgroundColor3 = C.window,
 	BorderSizePixel = 0,
 	Size = UDim2.new(1, -36, 0, 42),
@@ -1339,12 +1348,12 @@ local urlBox = new("TextBox", {
 	Font = Enum.Font.Gotham,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ClearTextOnFocus = false,
-}, monitorCard)
-corner(urlBox, 10)
-stroke(urlBox)
-label(monitorCard, "Token", UDim2.new(1, -36, 0, 18),
+}, UI.monitorCard)
+corner(UI.urlBox, 10)
+stroke(UI.urlBox)
+label(UI.monitorCard, "Token", UDim2.new(1, -36, 0, 18),
 	UDim2.new(0, 18, 0, 198), 12, C.muted, false)
-local tokenBox = new("TextBox", {
+UI.tokenBox = new("TextBox", {
 	BackgroundColor3 = C.window,
 	BorderSizePixel = 0,
 	Size = UDim2.new(1, -36, 0, 42),
@@ -1357,12 +1366,12 @@ local tokenBox = new("TextBox", {
 	Font = Enum.Font.Gotham,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	ClearTextOnFocus = false,
-}, monitorCard)
-corner(tokenBox, 10)
-stroke(tokenBox)
-label(monitorCard, "Interval: " .. INTERVAL_SECONDS .. " seconds, sends only on change",
+}, UI.monitorCard)
+corner(UI.tokenBox, 10)
+stroke(UI.tokenBox)
+label(UI.monitorCard, "Interval: " .. INTERVAL_SECONDS .. " seconds, sends only on change",
 	UDim2.new(1, -170, 0, 36), UDim2.new(0, 18, 0, 278), 13, C.muted, false)
-local sendNowButton = button(monitorCard, "Send Now",
+UI.sendNowButton = button(UI.monitorCard, "Send Now",
 	UDim2.new(0, 130, 0, 40), UDim2.new(1, -148, 0, 274))
 
 local req = (syn and syn.request)
@@ -1376,13 +1385,13 @@ local lastSentAt = 0
 local firstSendDone = false
 
 local function setStatus(text, color)
-	monitorStatus.Text = "Status: " .. text
-	monitorStatus.TextColor3 = color or C.muted
+	UI.monitorStatus.Text = "Status: " .. text
+	UI.monitorStatus.TextColor3 = color or C.muted
 end
 
 local function sendOnce(force)
-	local url = urlBox.Text
-	local token = tokenBox.Text
+	local url = UI.urlBox.Text
+	local token = UI.tokenBox.Text
 	if url == "" or url:find("__STOCK", 1, true) then
 		setStatus("Fill the server URL first, for example http://192.168.1.10:3000", C.red)
 		return false
@@ -1442,7 +1451,7 @@ local function sendOnce(force)
 	return false
 end
 
-local monitorToggle = toggle(monitorCard, UDim2.new(1, -18, 0, 71), false,
+UI.monitorToggle = toggle(UI.monitorCard, UDim2.new(1, -18, 0, 71), false,
 	function(state)
 		monitoring = state
 		if state then
@@ -1463,7 +1472,7 @@ local monitorToggle = toggle(monitorCard, UDim2.new(1, -18, 0, 71), false,
 		end
 	end)
 
-connect(sendNowButton.MouseButton1Click, function()
+connect(UI.sendNowButton.MouseButton1Click, function()
 	task.spawn(function()
 		sendOnce(true)
 	end)
@@ -1471,23 +1480,23 @@ end)
 
 -- Settings tab.
 local settings = pages.Settings
-local settingsCard = card(settings, UDim2.new(1, 0, 0, 250), UDim2.new(0, 0, 0, 0))
-label(settingsCard, "Menu", UDim2.new(1, -36, 0, 26),
+UI.settingsCard = card(settings, UDim2.new(1, 0, 0, 250), UDim2.new(0, 0, 0, 0))
+label(UI.settingsCard, "Menu", UDim2.new(1, -36, 0, 26),
 	UDim2.new(0, 18, 0, 14), 17, C.text, true)
-label(settingsCard, "Watermark", UDim2.new(1, -130, 0, 30),
+label(UI.settingsCard, "Watermark", UDim2.new(1, -130, 0, 30),
 	UDim2.new(0, 18, 0, 56), 15, C.text, false)
-local watermarkToggle = toggle(settingsCard, UDim2.new(1, -18, 0, 71), true,
+UI.watermarkToggle = toggle(UI.settingsCard, UDim2.new(1, -18, 0, 71), true,
 	function(state)
 		watermark.Visible = state
 	end)
-local hideMenuButton = button(settingsCard, "Hide Menu",
+UI.hideMenuButton = button(UI.settingsCard, "Hide Menu",
 	UDim2.new(1, -36, 0, 44), UDim2.new(0, 18, 0, 104))
-local stopAllButton = button(settingsCard, "Stop All",
+UI.stopAllButton = button(UI.settingsCard, "Stop All",
 	UDim2.new(1, -36, 0, 44), UDim2.new(0, 18, 0, 160))
-label(settingsCard, "Stop All ends monitoring and closes this GUI.",
+label(UI.settingsCard, "Stop All ends monitoring and closes this GUI.",
 	UDim2.new(1, -36, 0, 20), UDim2.new(0, 18, 0, 214), 12, C.muted, false)
 
-connect(hideMenuButton.MouseButton1Click, function()
+connect(UI.hideMenuButton.MouseButton1Click, function()
 	window.Visible = false
 	reopen.Visible = true
 end)
@@ -1511,7 +1520,7 @@ local function cleanup()
 end
 genv.__BarelyStockCleanup = cleanup
 
-connect(stopAllButton.MouseButton1Click, function()
+connect(UI.stopAllButton.MouseButton1Click, function()
 	notify("Barely Stock", "Stopped. Execute again to reopen.")
 	cleanup()
 end)
@@ -1522,8 +1531,8 @@ end)
 -- the Roll invoke for auto summon x50. Raid needs a lobby first:
 -- create(diff, bossKey), then start. Auto summon spends gems, so it
 -- is never enabled by Auto All.
-local farmPage = pages.Farm
-local farmScroll = new("ScrollingFrame", {
+UI.farmPage = pages.Farm
+UI.farmScroll = new("ScrollingFrame", {
 	BackgroundTransparency = 1,
 	BorderSizePixel = 0,
 	Size = UDim2.new(1, 0, 1, 0),
@@ -1531,13 +1540,13 @@ local farmScroll = new("ScrollingFrame", {
 	ScrollBarImageColor3 = C.toggleOff,
 	CanvasSize = UDim2.new(0, 0, 0, 0),
 	AutomaticCanvasSize = Enum.AutomaticSize.Y,
-}, farmPage)
+}, UI.farmPage)
 local farmLeft = new("Frame", {
 	BackgroundTransparency = 1,
 	Size = UDim2.new(0.5, -7, 0, 0),
 	Position = UDim2.new(0, 0, 0, 0),
 	AutomaticSize = Enum.AutomaticSize.Y,
-}, farmScroll)
+}, UI.farmScroll)
 new("UIListLayout", {
 	Padding = UDim.new(0, 14),
 	SortOrder = Enum.SortOrder.LayoutOrder,
@@ -1547,7 +1556,7 @@ local farmRight = new("Frame", {
 	Size = UDim2.new(0.5, -7, 0, 0),
 	Position = UDim2.new(0.5, 7, 0, 0),
 	AutomaticSize = Enum.AutomaticSize.Y,
-}, farmScroll)
+}, UI.farmScroll)
 new("UIListLayout", {
 	Padding = UDim.new(0, 14),
 	SortOrder = Enum.SortOrder.LayoutOrder,
@@ -1621,20 +1630,20 @@ local farmUiRefs = {}
 local rankedHeroes, teamSize
 local farmLastRaidAttempt = 0
 
-local cardStatus = {}
+UI.cardStatus = {}
 local equipDetail = ""
 local upgradeDetail = ""
-local farmCard = card(farmLeft, UDim2.new(1, 0, 0, 238), UDim2.new(0, 0, 0, 0))
-farmCard.LayoutOrder = 1
-cardHeader(farmCard, "Master")
-local farmStatus = statusBlock(farmCard, 56)
-toggleRowLabel(farmCard, "Auto All", 116)
-note(farmCard, "Summon and upgrades stay manual-only.", 152, 18)
-local farmStopButton = button(farmCard, "Stop All",
+UI.farmCard = card(farmLeft, UDim2.new(1, 0, 0, 238), UDim2.new(0, 0, 0, 0))
+UI.farmCard.LayoutOrder = 1
+cardHeader(UI.farmCard, "Master")
+UI.farmStatus = statusBlock(UI.farmCard, 56)
+toggleRowLabel(UI.farmCard, "Auto All", 116)
+note(UI.farmCard, "Summon and upgrades stay manual-only.", 152, 18)
+UI.farmStopButton = button(UI.farmCard, "Stop All",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 180))
 
 local function setFarmStatus(text)
-	farmStatus.Text = text .. " (" .. timeText() .. ")"
+	UI.farmStatus.Text = text .. " (" .. timeText() .. ")"
 end
 
 local function farmSummary()
@@ -1679,24 +1688,24 @@ local function refreshFarmStatus(action)
 	else
 		setFarmStatus(farmSummary())
 	end
-	if cardStatus.story then
-		cardStatus.story.Text = farm.storyMode == true and "Next stage"
+	if UI.cardStatus.story then
+		UI.cardStatus.story.Text = farm.storyMode == true and "Next stage"
 			or farm.storyMode == "repeat" and "Repeat stage" or "Off"
 	end
-	if cardStatus.raid then
-		cardStatus.raid.Text = farm.raid and "On" or "Off"
+	if UI.cardStatus.raid then
+		UI.cardStatus.raid.Text = farm.raid and "On" or "Off"
 	end
-	if cardStatus.summon then
-		cardStatus.summon.Text = farm.summon
+	if UI.cardStatus.summon then
+		UI.cardStatus.summon.Text = farm.summon
 			and ("On, " .. farm.summonPulls .. " pulls") or "Off"
 	end
-	if cardStatus.rewards then
+	if UI.cardStatus.rewards then
 		local parts = {}
 		if farm.claim then table.insert(parts, "Claim") end
 		if farm.hatch then table.insert(parts, "Hatch") end
-		cardStatus.rewards.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		UI.cardStatus.rewards.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
-	if cardStatus.equip then
+	if UI.cardStatus.equip then
 		local parts = {}
 		if farm.bestHeroes then table.insert(parts, "Heroes") end
 		if farm.bestPet then table.insert(parts, "Pet") end
@@ -1705,9 +1714,9 @@ local function refreshFarmStatus(action)
 		if equipDetail ~= "" then
 			text = text .. " | " .. equipDetail
 		end
-		cardStatus.equip.Text = text
+		UI.cardStatus.equip.Text = text
 	end
-	if cardStatus.upgrades then
+	if UI.cardStatus.upgrades then
 		local parts = {}
 		if farm.level80 then table.insert(parts, "Level 80") end
 		if farm.dupe5 then table.insert(parts, "Dupe +5") end
@@ -1716,58 +1725,58 @@ local function refreshFarmStatus(action)
 		if upgradeDetail ~= "" then
 			text = text .. " | " .. upgradeDetail
 		end
-		cardStatus.upgrades.Text = text
+		UI.cardStatus.upgrades.Text = text
 	end
-	if cardStatus.priority then
-		cardStatus.priority.Text = farm.priority and "First ready mode wins" or "Off"
+	if UI.cardStatus.priority then
+		UI.cardStatus.priority.Text = farm.priority and "First ready mode wins" or "Off"
 	end
-	if cardStatus.elem then
-		cardStatus.elem.Text = farm.elemRush and "On" or "Off"
+	if UI.cardStatus.elem then
+		UI.cardStatus.elem.Text = farm.elemRush and "On" or "Off"
 	end
-	if cardStatus.rush then
-		cardStatus.rush.Text = farm.bossRush
+	if UI.cardStatus.rush then
+		UI.cardStatus.rush.Text = farm.bossRush
 			and ("On, " .. farm.rushStarts .. " starts") or "Off"
 	end
-	if cardStatus.bosses then
+	if UI.cardStatus.bosses then
 		local parts = {}
 		if farm.worldBoss then table.insert(parts, "World") end
 		if farm.guildBoss then table.insert(parts, "Guild") end
 		if farm.secretBoss then table.insert(parts, "Secret") end
-		cardStatus.bosses.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		UI.cardStatus.bosses.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
-	if cardStatus.battle then
+	if UI.cardStatus.battle then
 		local parts = {}
 		if farm.specials then table.insert(parts, "Specials") end
 		if farm.gearAbilities then table.insert(parts, "Gear Abilities") end
-		cardStatus.battle.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		UI.cardStatus.battle.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
-	if cardStatus.chapter then
-		cardStatus.chapter.Text = farm.chapterRun
+	if UI.cardStatus.chapter then
+		UI.cardStatus.chapter.Text = farm.chapterRun
 			and ("On, " .. farm.chapterRuns .. " runs") or "Off"
 	end
-	if cardStatus.wave then
-		cardStatus.wave.Text = farm.waveFarm and "On" or "Off"
+	if UI.cardStatus.wave then
+		UI.cardStatus.wave.Text = farm.waveFarm and "On" or "Off"
 	end
-	if cardStatus.arena then
-		cardStatus.arena.Text = farm.arena and "Arena closed, waiting" or "Off"
+	if UI.cardStatus.arena then
+		UI.cardStatus.arena.Text = farm.arena and "Arena closed, waiting" or "Off"
 	end
-	if cardStatus.recovery then
+	if UI.cardStatus.recovery then
 		local parts = {}
 		if farm.retryDefeat then table.insert(parts, "Retry") end
 		if farm.useRevive then table.insert(parts, "Revive Tokens") end
-		cardStatus.recovery.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		UI.cardStatus.recovery.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
-	if cardStatus.rotation then
+	if UI.cardStatus.rotation then
 		local parts = {}
 		if farm.raidRotate then table.insert(parts, "Rotate") end
 		if farm.raidPowerDiff then table.insert(parts, "Power Diff") end
-		cardStatus.rotation.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		UI.cardStatus.rotation.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
-	if cardStatus.session then
+	if UI.cardStatus.session then
 		local parts = {}
 		if farm.battle then table.insert(parts, "Battle") end
 		if farm.afk then table.insert(parts, "Anti AFK") end
-		cardStatus.session.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
+		UI.cardStatus.session.Text = #parts > 0 and table.concat(parts, ", ") or "Off"
 	end
 end
 
@@ -1918,8 +1927,7 @@ local function startAfkLoop()
 end
 
 
-local summonToggle
-
+-- UI.summonToggle declared in UI table
 local function shortResult(result)
 	if result == nil then
 		return "no reply"
@@ -2111,8 +2119,8 @@ local function startSummonLoop()
 				end
 			elseif gems < 5000 + farm.gemFloor then
 				farm.summon = false
-				if summonToggle then
-					summonToggle.set(false)
+				if UI.summonToggle then
+					UI.summonToggle.set(false)
 				end
 				refreshFarmStatus("summon stopped, gems " .. gems
 					.. " below " .. (5000 + farm.gemFloor))
@@ -2158,8 +2166,8 @@ local function startSummonLoop()
 						.. shortResult(result))
 					if errors >= 3 then
 						farm.summon = false
-						if summonToggle then
-							summonToggle.set(false)
+						if UI.summonToggle then
+							UI.summonToggle.set(false)
 						end
 						refreshFarmStatus("summon stopped after 3 errors")
 						break
@@ -2904,8 +2912,8 @@ end
 -- manual-only and never enabled by Auto All. Every invoke is pcall
 -- guarded with randomized intervals and rejection backoff.
 local function setCardStatus(key, text)
-	if cardStatus[key] then
-		cardStatus[key].Text = text
+	if UI.cardStatus[key] then
+		UI.cardStatus[key].Text = text
 	end
 end
 
@@ -3475,18 +3483,17 @@ end
 -- Summon, Rewards. Right: Equip Best, Upgrades, Session. Master is in
 -- the left column above. Every control keeps its original handler.
 local battleToggle, raidToggle, claimToggle, hatchToggle, afkToggle
-local storyModeButton
-
+-- UI.storyModeButton declared in UI table
 local function applyStoryMode(mode, fire)
 	farm.storyMode = mode
-	if storyModeButton then
+	if UI.storyModeButton then
 		local text = "Off"
 		if mode == true then
 			text = "Next"
 		elseif mode == "repeat" then
 			text = "Repeat"
 		end
-		storyModeButton.Text = "   " .. text
+		UI.storyModeButton.Text = "   " .. text
 	end
 	if fire then
 		local ok, err = fireSetting("storyAuto", mode)
@@ -3499,19 +3506,19 @@ local function applyStoryMode(mode, fire)
 end
 
 -- Story card.
-local storyCard = card(farmLeft, UDim2.new(1, 0, 0, 504), UDim2.new(0, 0, 0, 0))
-storyCard.LayoutOrder = 3
-cardHeader(storyCard, "Story")
-cardStatus.story = statusBlock(storyCard, 56)
-storyModeButton = field(storyCard, "Auto Story", "Off", 112)
-local storyPlanButton = field(storyCard, "Plan", "Progress", 178)
-local diffButton = field(storyCard, "Difficulty", "Highest Unlocked", 244)
-local storyChapterButton = field(storyCard, "Chapter", "Auto", 310)
-local storyStageButton = field(storyCard, "Stage", "Auto", 376)
-local startStoryButton = button(storyCard, "Start Story",
+UI.storyCard = card(farmLeft, UDim2.new(1, 0, 0, 504), UDim2.new(0, 0, 0, 0))
+UI.storyCard.LayoutOrder = 3
+cardHeader(UI.storyCard, "Story")
+UI.cardStatus.story = statusBlock(UI.storyCard, 56)
+UI.storyModeButton = field(UI.storyCard, "Auto Story", "Off", 112)
+UI.storyPlanButton = field(UI.storyCard, "Plan", "Progress", 178)
+UI.diffButton = field(UI.storyCard, "Difficulty", "Highest Unlocked", 244)
+UI.storyChapterButton = field(UI.storyCard, "Chapter", "Auto", 310)
+UI.storyStageButton = field(UI.storyCard, "Stage", "Auto", 376)
+UI.startStoryButton = button(UI.storyCard, "Start Story",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 446))
 
-bindDropdown(storyModeButton,
+bindDropdown(UI.storyModeButton,
 	function() return { "Off", "Next", "Repeat" } end,
 	function()
 		return farm.storyMode == true and "Next"
@@ -3527,7 +3534,7 @@ bindDropdown(storyModeButton,
 		end
 	end)
 
-bindDropdown(storyPlanButton,
+bindDropdown(UI.storyPlanButton,
 	function() return { "Progress", "Repeat", "Three-Star" } end,
 	function() return farm.storyPlan end,
 	function(_, optionLabel)
@@ -3540,7 +3547,7 @@ bindDropdown(storyPlanButton,
 		refreshFarmStatus("story plan " .. farm.storyPlan)
 	end)
 
-bindDropdown(diffButton,
+bindDropdown(UI.diffButton,
 	function() return { "Highest Unlocked", "1", "2", "3", "4" } end,
 	function() return farm.storyDiffMode end,
 	function(_, optionLabel)
@@ -3548,7 +3555,7 @@ bindDropdown(diffButton,
 		farm.diff = tonumber(farm.storyDiffMode) or farm.diff
 	end)
 
-bindDropdown(storyChapterButton,
+bindDropdown(UI.storyChapterButton,
 	function()
 		local options = { "Auto" }
 		for chapter = 1, 13 do
@@ -3564,7 +3571,7 @@ bindDropdown(storyChapterButton,
 			or (tonumber(optionLabel) or 0)
 	end)
 
-bindDropdown(storyStageButton,
+bindDropdown(UI.storyStageButton,
 	function() return { "Auto", "1", "2", "3", "4", "5" } end,
 	function()
 		return farm.storyStageSel == 0 and "Auto" or tostring(farm.storyStageSel)
@@ -3574,17 +3581,17 @@ bindDropdown(storyStageButton,
 			or (tonumber(optionLabel) or 0)
 	end)
 
-connect(startStoryButton.MouseButton1Click, function()
+connect(UI.startStoryButton.MouseButton1Click, function()
 	task.spawn(startStoryOnce)
 end)
 
 -- Raid card.
-local raidCard = card(farmLeft, UDim2.new(1, 0, 0, 344), UDim2.new(0, 0, 0, 0))
-raidCard.LayoutOrder = 4
-cardHeader(raidCard, "Raid")
-cardStatus.raid = statusBlock(raidCard, 56)
-toggleRowLabel(raidCard, "Auto Raid", 112)
-raidToggle = toggle(raidCard, UDim2.new(1, -18, 0, 130), false,
+UI.raidCard = card(farmLeft, UDim2.new(1, 0, 0, 344), UDim2.new(0, 0, 0, 0))
+UI.raidCard.LayoutOrder = 4
+cardHeader(UI.raidCard, "Raid")
+UI.cardStatus.raid = statusBlock(UI.raidCard, 56)
+toggleRowLabel(UI.raidCard, "Auto Raid", 112)
+raidToggle = toggle(UI.raidCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.raid = state
 		if state then
@@ -3597,20 +3604,20 @@ raidToggle = toggle(raidCard, UDim2.new(1, -18, 0, 130), false,
 			refreshFarmStatus()
 		end
 	end)
-local raidBossButton = field(raidCard, "Boss", "raid_gun", 156)
-local raidDiffButton = field(raidCard, "Difficulty", "NORMAL", 222)
-farmUiRefs.raidBossButton = raidBossButton
-farmUiRefs.raidDiffButton = raidDiffButton
-local startRaidButton = button(raidCard, "Start Raid",
+UI.raidBossButton = field(UI.raidCard, "Boss", "raid_gun", 156)
+UI.raidDiffButton = field(UI.raidCard, "Difficulty", "NORMAL", 222)
+farmUiRefs.raidBossButton = UI.raidBossButton
+farmUiRefs.raidDiffButton = UI.raidDiffButton
+UI.startRaidButton = button(UI.raidCard, "Start Raid",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 288))
 
-connect(startRaidButton.MouseButton1Click, function()
+connect(UI.startRaidButton.MouseButton1Click, function()
 	task.spawn(function()
 		startRaidOnce()
 	end)
 end)
 
-bindDropdown(raidBossButton,
+bindDropdown(UI.raidBossButton,
 	function() return raidBossList() end,
 	function() return farm.raidBoss end,
 	function(index, optionLabel)
@@ -3619,7 +3626,7 @@ bindDropdown(raidBossButton,
 	end)
 
 local raidDiffNames = { "NORMAL", "NIGHTMARE", "ABYSS" }
-bindDropdown(raidDiffButton,
+bindDropdown(UI.raidDiffButton,
 	function() return raidDiffNames end,
 	function() return raidDiffNames[farm.raidDiff] end,
 	function(index)
@@ -3627,12 +3634,12 @@ bindDropdown(raidDiffButton,
 	end)
 
 -- Summon card.
-local summonCard = card(farmLeft, UDim2.new(1, 0, 0, 330), UDim2.new(0, 0, 0, 0))
-summonCard.LayoutOrder = 7
-cardHeader(summonCard, "Summon")
-cardStatus.summon = statusBlock(summonCard, 56)
-toggleRowLabel(summonCard, "Auto Summon x50", 112)
-summonToggle = toggle(summonCard, UDim2.new(1, -18, 0, 130), false,
+UI.summonCard = card(farmLeft, UDim2.new(1, 0, 0, 330), UDim2.new(0, 0, 0, 0))
+UI.summonCard.LayoutOrder = 7
+cardHeader(UI.summonCard, "Summon")
+UI.cardStatus.summon = statusBlock(UI.summonCard, 56)
+toggleRowLabel(UI.summonCard, "Auto Summon x50", 112)
+UI.summonToggle = toggle(UI.summonCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.summon = state
 		if state then
@@ -3640,11 +3647,11 @@ summonToggle = toggle(summonCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-local bannerButton = field(summonCard, "Banner", "Standard", 156)
-local gemFloorButton = field(summonCard, "Gem Reserve", "0", 222)
-note(summonCard, "Spends 5000 gems per x50 pull, skip animation on. Auto All never enables it.", 288, 34)
+UI.bannerButton = field(UI.summonCard, "Banner", "Standard", 156)
+UI.gemFloorButton = field(UI.summonCard, "Gem Reserve", "0", 222)
+note(UI.summonCard, "Spends 5000 gems per x50 pull, skip animation on. Auto All never enables it.", 288, 34)
 
-bindDropdown(bannerButton,
+bindDropdown(UI.bannerButton,
 	function()
 		local options = {}
 		for _, banner in ipairs(bannerList()) do
@@ -3661,7 +3668,7 @@ bindDropdown(bannerButton,
 		farm.bannerIndex = index
 	end)
 
-bindDropdown(gemFloorButton,
+bindDropdown(UI.gemFloorButton,
 	function() return { "0", "5000", "20000", "50000" } end,
 	function() return tostring(farm.gemFloor) end,
 	function(_, optionLabel)
@@ -3669,12 +3676,12 @@ bindDropdown(gemFloorButton,
 	end)
 
 -- Rewards card.
-local rewardsCard = card(farmLeft, UDim2.new(1, 0, 0, 282), UDim2.new(0, 0, 0, 0))
-rewardsCard.LayoutOrder = 8
-cardHeader(rewardsCard, "Rewards")
-cardStatus.rewards = statusBlock(rewardsCard, 56)
-toggleRowLabel(rewardsCard, "Auto Claim", 112)
-claimToggle = toggle(rewardsCard, UDim2.new(1, -18, 0, 130), false,
+UI.rewardsCard = card(farmLeft, UDim2.new(1, 0, 0, 282), UDim2.new(0, 0, 0, 0))
+UI.rewardsCard.LayoutOrder = 8
+cardHeader(UI.rewardsCard, "Rewards")
+UI.cardStatus.rewards = statusBlock(UI.rewardsCard, 56)
+toggleRowLabel(UI.rewardsCard, "Auto Claim", 112)
+claimToggle = toggle(UI.rewardsCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.claim = state
 		if state then
@@ -3682,8 +3689,8 @@ claimToggle = toggle(rewardsCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-toggleRowLabel(rewardsCard, "Auto Hatch Eggs", 156)
-hatchToggle = toggle(rewardsCard, UDim2.new(1, -18, 0, 174), false,
+toggleRowLabel(UI.rewardsCard, "Auto Hatch Eggs", 156)
+hatchToggle = toggle(UI.rewardsCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.hatch = state
 		if state then
@@ -3691,11 +3698,11 @@ hatchToggle = toggle(rewardsCard, UDim2.new(1, -18, 0, 174), false,
 		end
 		refreshFarmStatus()
 	end)
-local claimNowButton = button(rewardsCard, "Claim Now",
+UI.claimNowButton = button(UI.rewardsCard, "Claim Now",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 200))
-note(rewardsCard, "Auto Hatch consumes your pet and beast eggs.", 250, 18)
+note(UI.rewardsCard, "Auto Hatch consumes your pet and beast eggs.", 250, 18)
 
-connect(claimNowButton.MouseButton1Click, function()
+connect(UI.claimNowButton.MouseButton1Click, function()
 	task.spawn(function()
 		local done = claimAll()
 		refreshFarmStatus("claimed " .. done .. " checks")
@@ -3703,12 +3710,12 @@ connect(claimNowButton.MouseButton1Click, function()
 end)
 
 -- Equip Best card.
-local equipCard = card(farmRight, UDim2.new(1, 0, 0, 452), UDim2.new(0, 0, 0, 0))
-equipCard.LayoutOrder = 9
-cardHeader(equipCard, "Equip Best")
-cardStatus.equip = statusBlock(equipCard, 56)
-toggleRowLabel(equipCard, "Auto Best Heroes", 112)
-bestHeroToggle = toggle(equipCard, UDim2.new(1, -18, 0, 130), false,
+UI.equipCard = card(farmRight, UDim2.new(1, 0, 0, 452), UDim2.new(0, 0, 0, 0))
+UI.equipCard.LayoutOrder = 9
+cardHeader(UI.equipCard, "Equip Best")
+UI.cardStatus.equip = statusBlock(UI.equipCard, 56)
+toggleRowLabel(UI.equipCard, "Auto Best Heroes", 112)
+bestHeroToggle = toggle(UI.equipCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.bestHeroes = state
 		if state then
@@ -3716,8 +3723,8 @@ bestHeroToggle = toggle(equipCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-toggleRowLabel(equipCard, "Auto Best Pet", 156)
-bestPetToggle = toggle(equipCard, UDim2.new(1, -18, 0, 174), false,
+toggleRowLabel(UI.equipCard, "Auto Best Pet", 156)
+bestPetToggle = toggle(UI.equipCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.bestPet = state
 		if state then
@@ -3725,8 +3732,8 @@ bestPetToggle = toggle(equipCard, UDim2.new(1, -18, 0, 174), false,
 		end
 		refreshFarmStatus()
 	end)
-toggleRowLabel(equipCard, "Auto Best Gear", 200)
-bestGearToggle = toggle(equipCard, UDim2.new(1, -18, 0, 218), false,
+toggleRowLabel(UI.equipCard, "Auto Best Gear", 200)
+bestGearToggle = toggle(UI.equipCard, UDim2.new(1, -18, 0, 218), false,
 	function(state)
 		farm.bestGear = state
 		if state then
@@ -3735,23 +3742,23 @@ bestGearToggle = toggle(equipCard, UDim2.new(1, -18, 0, 218), false,
 		end
 		refreshFarmStatus()
 	end)
-local equipHeroesButton = button(equipCard, "Equip Best Heroes Now",
+UI.equipHeroesButton = button(UI.equipCard, "Equip Best Heroes Now",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 246))
-local equipPetButton = button(equipCard, "Equip Best Pet Now",
+UI.equipPetButton = button(UI.equipCard, "Equip Best Pet Now",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 298))
-local equipGearButton = button(equipCard, "Equip Best Gear Now",
+UI.equipGearButton = button(UI.equipCard, "Equip Best Gear Now",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 350))
-note(equipCard, "Equip-best joins Auto All. Best gear puts the 2 best bag pieces on each team hero.", 402, 42)
+note(UI.equipCard, "Equip-best joins Auto All. Best gear puts the 2 best bag pieces on each team hero.", 402, 42)
 
-connect(equipHeroesButton.MouseButton1Click, function()
+connect(UI.equipHeroesButton.MouseButton1Click, function()
 	task.spawn(equipBestHeroes)
 end)
-connect(equipPetButton.MouseButton1Click, function()
+connect(UI.equipPetButton.MouseButton1Click, function()
 	task.spawn(function()
 		equipBestPet(true)
 	end)
 end)
-connect(equipGearButton.MouseButton1Click, function()
+connect(UI.equipGearButton.MouseButton1Click, function()
 	task.spawn(function()
 		gearRejected = {}
 		equipBestGear(true)
@@ -3759,12 +3766,12 @@ connect(equipGearButton.MouseButton1Click, function()
 end)
 
 -- Upgrades card.
-local upgradesCard = card(farmRight, UDim2.new(1, 0, 0, 306), UDim2.new(0, 0, 0, 0))
-upgradesCard.LayoutOrder = 10
-cardHeader(upgradesCard, "Upgrades")
-cardStatus.upgrades = statusBlock(upgradesCard, 56)
-toggleRowLabel(upgradesCard, "Auto Level 80 Heroes", 112)
-level80Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 130), false,
+UI.upgradesCard = card(farmRight, UDim2.new(1, 0, 0, 306), UDim2.new(0, 0, 0, 0))
+UI.upgradesCard.LayoutOrder = 10
+cardHeader(UI.upgradesCard, "Upgrades")
+UI.cardStatus.upgrades = statusBlock(UI.upgradesCard, 56)
+toggleRowLabel(UI.upgradesCard, "Auto Level 80 Heroes", 112)
+level80Toggle = toggle(UI.upgradesCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.level80 = state
 		if state then
@@ -3774,8 +3781,8 @@ level80Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 130), false,
 			setUpgradeStatus("level 80 auto off")
 		end
 	end)
-toggleRowLabel(upgradesCard, "Auto Dupe +5", 156)
-dupe5Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 174), false,
+toggleRowLabel(UI.upgradesCard, "Auto Dupe +5", 156)
+dupe5Toggle = toggle(UI.upgradesCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.dupe5 = state
 		if state then
@@ -3785,8 +3792,8 @@ dupe5Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 174), false,
 			setUpgradeStatus("dupe +5 auto off")
 		end
 	end)
-toggleRowLabel(upgradesCard, "Auto Gear +5", 200)
-gear5Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 218), false,
+toggleRowLabel(UI.upgradesCard, "Auto Gear +5", 200)
+gear5Toggle = toggle(UI.upgradesCard, UDim2.new(1, -18, 0, 218), false,
 	function(state)
 		farm.gear5 = state
 		if state then
@@ -3796,15 +3803,15 @@ gear5Toggle = toggle(upgradesCard, UDim2.new(1, -18, 0, 218), false,
 			setUpgradeStatus("gear +5 auto off")
 		end
 	end)
-note(upgradesCard, "Level 80 awakens heroes at 60, then levels to 80. Consumes scrolls, duplicates, or gear materials. Manual-only, never enabled by Auto All.", 246, 42)
+note(UI.upgradesCard, "Level 80 awakens heroes at 60, then levels to 80. Consumes scrolls, duplicates, or gear materials. Manual-only, never enabled by Auto All.", 246, 42)
 
 -- Session card.
-local sessionCard = card(farmRight, UDim2.new(1, 0, 0, 218), UDim2.new(0, 0, 0, 0))
-sessionCard.LayoutOrder = 11
-cardHeader(sessionCard, "Session")
-cardStatus.session = statusBlock(sessionCard, 56)
-toggleRowLabel(sessionCard, "Auto Battle", 112)
-battleToggle = toggle(sessionCard, UDim2.new(1, -18, 0, 130), false,
+UI.sessionCard = card(farmRight, UDim2.new(1, 0, 0, 218), UDim2.new(0, 0, 0, 0))
+UI.sessionCard.LayoutOrder = 11
+cardHeader(UI.sessionCard, "Session")
+UI.cardStatus.session = statusBlock(UI.sessionCard, 56)
+toggleRowLabel(UI.sessionCard, "Auto Battle", 112)
+battleToggle = toggle(UI.sessionCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.battle = state
 		local ok, err = fireSetting("auto", state)
@@ -3814,8 +3821,8 @@ battleToggle = toggle(sessionCard, UDim2.new(1, -18, 0, 130), false,
 			refreshFarmStatus()
 		end
 	end)
-toggleRowLabel(sessionCard, "Anti AFK", 156)
-afkToggle = toggle(sessionCard, UDim2.new(1, -18, 0, 174), false,
+toggleRowLabel(UI.sessionCard, "Anti AFK", 156)
+afkToggle = toggle(UI.sessionCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.afk = state
 		if state then
@@ -3841,12 +3848,12 @@ local function cycleField(parent, caption, values, y, onPick)
 	return btn
 end
 
-local priorityCard = card(farmLeft, UDim2.new(1, 0, 0, 226), UDim2.new(0, 0, 0, 0))
-priorityCard.LayoutOrder = 2
-cardHeader(priorityCard, "Mode Priority")
-cardStatus.priority = statusBlock(priorityCard, 56)
-toggleRowLabel(priorityCard, "First Ready Mode Wins", 112)
-local priorityToggle = toggle(priorityCard, UDim2.new(1, -18, 0, 130), false,
+UI.priorityCard = card(farmLeft, UDim2.new(1, 0, 0, 226), UDim2.new(0, 0, 0, 0))
+UI.priorityCard.LayoutOrder = 2
+cardHeader(UI.priorityCard, "Mode Priority")
+UI.cardStatus.priority = statusBlock(UI.priorityCard, 56)
+toggleRowLabel(UI.priorityCard, "First Ready Mode Wins", 112)
+UI.priorityToggle = toggle(UI.priorityCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.priority = state
 		if state then
@@ -3854,14 +3861,14 @@ local priorityToggle = toggle(priorityCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-note(priorityCard, "Order: World Boss, Guild Boss, Elemental Rush, Boss Rush, Raid, Arena, Chapter Speedrun, Story. Enabled modes run one at a time in this order.", 156, 58)
+note(UI.priorityCard, "Order: World Boss, Guild Boss, Elemental Rush, Boss Rush, Raid, Arena, Chapter Speedrun, Story. Enabled modes run one at a time in this order.", 156, 58)
 
-local elemCard = card(farmLeft, UDim2.new(1, 0, 0, 282), UDim2.new(0, 0, 0, 0))
-elemCard.LayoutOrder = 5
-cardHeader(elemCard, "Elemental Rush")
-cardStatus.elem = statusBlock(elemCard, 56)
-toggleRowLabel(elemCard, "Auto Elemental Rush", 112)
-local elemToggle = toggle(elemCard, UDim2.new(1, -18, 0, 130), false,
+UI.elemCard = card(farmLeft, UDim2.new(1, 0, 0, 282), UDim2.new(0, 0, 0, 0))
+UI.elemCard.LayoutOrder = 5
+cardHeader(UI.elemCard, "Elemental Rush")
+UI.cardStatus.elem = statusBlock(UI.elemCard, 56)
+toggleRowLabel(UI.elemCard, "Auto Elemental Rush", 112)
+UI.elemToggle = toggle(UI.elemCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.elemRush = state
 		if state then
@@ -3869,27 +3876,27 @@ local elemToggle = toggle(elemCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-local elemBossButton = field(elemCard, "Boss", "None", 156)
-bindDropdown(elemBossButton,
+UI.elemBossButton = field(UI.elemCard, "Boss", "None", 156)
+bindDropdown(UI.elemBossButton,
 	function() return moduleKeyList("Shared.ElemRush", { "None" }) end,
 	function() return farm.elemBoss or "None" end,
 	function(index, optionLabel)
 		farm.elemBossIndex = index
 		farm.elemBoss = optionLabel ~= "None" and optionLabel or nil
 	end)
-toggleRowLabel(elemCard, "Use Elemental Keys", 226)
-local elemKeysToggle = toggle(elemCard, UDim2.new(1, -18, 0, 244), false,
+toggleRowLabel(UI.elemCard, "Use Elemental Keys", 226)
+UI.elemKeysToggle = toggle(UI.elemCard, UDim2.new(1, -18, 0, 244), false,
 	function(state)
 		farm.elemUseKeys = state
 		refreshFarmStatus()
 	end)
 
-local rushCard = card(farmLeft, UDim2.new(1, 0, 0, 292), UDim2.new(0, 0, 0, 0))
-rushCard.LayoutOrder = 6
-cardHeader(rushCard, "Boss Rush")
-cardStatus.rush = statusBlock(rushCard, 56)
-toggleRowLabel(rushCard, "Auto Boss Rush", 112)
-local rushToggle = toggle(rushCard, UDim2.new(1, -18, 0, 130), false,
+UI.rushCard = card(farmLeft, UDim2.new(1, 0, 0, 292), UDim2.new(0, 0, 0, 0))
+UI.rushCard.LayoutOrder = 6
+cardHeader(UI.rushCard, "Boss Rush")
+UI.cardStatus.rush = statusBlock(UI.rushCard, 56)
+toggleRowLabel(UI.rushCard, "Auto Boss Rush", 112)
+UI.rushToggle = toggle(UI.rushCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.bossRush = state
 		fireSetting("opt", { "rushAuto", state })
@@ -3898,26 +3905,26 @@ local rushToggle = toggle(rushCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-local rushBossButton = field(rushCard, "Boss", "None", 156)
-bindDropdown(rushBossButton,
+UI.rushBossButton = field(UI.rushCard, "Boss", "None", 156)
+bindDropdown(UI.rushBossButton,
 	function() return moduleKeyList("Shared.BossRush", { "None" }) end,
 	function() return farm.rushBoss or "None" end,
 	function(index, optionLabel)
 		farm.rushBossIndex = index
 		farm.rushBoss = optionLabel ~= "None" and optionLabel or nil
 	end)
-cycleField(rushCard, "Bank After Boss (0 = never)", { "0", "1", "3", "5" }, 222,
+cycleField(UI.rushCard, "Bank After Boss (0 = never)", { "0", "1", "3", "5" }, 222,
 	function(value)
 		farm.rushBankAfter = tonumber(value) or 0
 		farm.rushStarts = 0
 	end)
 
-local bossesCard = card(farmRight, UDim2.new(1, 0, 0, 252), UDim2.new(0, 0, 0, 0))
-bossesCard.LayoutOrder = 1
-cardHeader(bossesCard, "Scheduled and Secret Bosses")
-cardStatus.bosses = statusBlock(bossesCard, 56)
-toggleRowLabel(bossesCard, "Auto World Boss", 112)
-local worldBossToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 130), false,
+UI.bossesCard = card(farmRight, UDim2.new(1, 0, 0, 252), UDim2.new(0, 0, 0, 0))
+UI.bossesCard.LayoutOrder = 1
+cardHeader(UI.bossesCard, "Scheduled and Secret Bosses")
+UI.cardStatus.bosses = statusBlock(UI.bossesCard, 56)
+toggleRowLabel(UI.bossesCard, "Auto World Boss", 112)
+UI.worldBossToggle = toggle(UI.bossesCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.worldBoss = state
 		if state then
@@ -3925,8 +3932,8 @@ local worldBossToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-toggleRowLabel(bossesCard, "Auto Guild Boss", 156)
-local guildToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 174), false,
+toggleRowLabel(UI.bossesCard, "Auto Guild Boss", 156)
+UI.guildToggle = toggle(UI.bossesCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.guildBoss = state
 		guildRejects = 0
@@ -3935,9 +3942,9 @@ local guildToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 174), false,
 		end
 		refreshFarmStatus()
 	end)
-farmUiRefs.guildToggle = guildToggle
-toggleRowLabel(bossesCard, "Auto Secret Boss", 200)
-local secretToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 218), false,
+farmUiRefs.guildToggle = UI.guildToggle
+toggleRowLabel(UI.bossesCard, "Auto Secret Boss", 200)
+UI.secretToggle = toggle(UI.bossesCard, UDim2.new(1, -18, 0, 218), false,
 	function(state)
 		farm.secretBoss = state
 		if state then
@@ -3946,12 +3953,12 @@ local secretToggle = toggle(bossesCard, UDim2.new(1, -18, 0, 218), false,
 		refreshFarmStatus()
 	end)
 
-local battleCard = card(farmRight, UDim2.new(1, 0, 0, 270), UDim2.new(0, 0, 0, 0))
-battleCard.LayoutOrder = 2
-cardHeader(battleCard, "Battle Controls")
-cardStatus.battle = statusBlock(battleCard, 56)
-toggleRowLabel(battleCard, "Auto Specials", 112)
-local specialsToggle = toggle(battleCard, UDim2.new(1, -18, 0, 130), false,
+UI.battleCard = card(farmRight, UDim2.new(1, 0, 0, 270), UDim2.new(0, 0, 0, 0))
+UI.battleCard.LayoutOrder = 2
+cardHeader(UI.battleCard, "Battle Controls")
+UI.cardStatus.battle = statusBlock(UI.battleCard, 56)
+toggleRowLabel(UI.battleCard, "Auto Specials", 112)
+UI.specialsToggle = toggle(UI.battleCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.specials = state
 		if state then
@@ -3959,8 +3966,8 @@ local specialsToggle = toggle(battleCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-toggleRowLabel(battleCard, "Auto Gear Abilities", 156)
-local gearAbilitiesToggle = toggle(battleCard, UDim2.new(1, -18, 0, 174), false,
+toggleRowLabel(UI.battleCard, "Auto Gear Abilities", 156)
+UI.gearAbilitiesToggle = toggle(UI.battleCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.gearAbilities = state
 		if state then
@@ -3968,7 +3975,7 @@ local gearAbilitiesToggle = toggle(battleCard, UDim2.new(1, -18, 0, 174), false,
 		end
 		refreshFarmStatus()
 	end)
-cycleField(battleCard, "Battle Speed", { "Game Setting", "1", "2", "3" }, 200,
+cycleField(UI.battleCard, "Battle Speed", { "Game Setting", "1", "2", "3" }, 200,
 	function(value)
 		farm.battleSpeed = value
 		if value ~= "Game Setting" then
@@ -3981,12 +3988,12 @@ cycleField(battleCard, "Battle Speed", { "Game Setting", "1", "2", "3" }, 200,
 		end
 	end)
 
-local chapterCard = card(farmRight, UDim2.new(1, 0, 0, 358), UDim2.new(0, 0, 0, 0))
-chapterCard.LayoutOrder = 3
-cardHeader(chapterCard, "Chapter Speedruns")
-cardStatus.chapter = statusBlock(chapterCard, 56)
-toggleRowLabel(chapterCard, "Auto Chapter Speedruns", 112)
-local chapterToggle = toggle(chapterCard, UDim2.new(1, -18, 0, 130), false,
+UI.chapterCard = card(farmRight, UDim2.new(1, 0, 0, 358), UDim2.new(0, 0, 0, 0))
+UI.chapterCard.LayoutOrder = 3
+cardHeader(UI.chapterCard, "Chapter Speedruns")
+UI.cardStatus.chapter = statusBlock(UI.chapterCard, 56)
+toggleRowLabel(UI.chapterCard, "Auto Chapter Speedruns", 112)
+UI.chapterToggle = toggle(UI.chapterCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.chapterRun = state
 		if state then
@@ -3995,27 +4002,27 @@ local chapterToggle = toggle(chapterCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-farmUiRefs.chapterToggle = chapterToggle
-cycleField(chapterCard, "Run Chapter",
+farmUiRefs.chapterToggle = UI.chapterToggle
+cycleField(UI.chapterCard, "Run Chapter",
 	{ "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13" }, 156,
 	function(value)
 		farm.runChapter = tonumber(value) or 1
 	end)
-cycleField(chapterCard, "Run Difficulty", { "1", "2", "3", "4" }, 222,
+cycleField(UI.chapterCard, "Run Difficulty", { "1", "2", "3", "4" }, 222,
 	function(value)
 		farm.runDiff = tonumber(value) or 1
 	end)
-cycleField(chapterCard, "Run Limit (0 = endless)", { "0", "5", "10", "20" }, 288,
+cycleField(UI.chapterCard, "Run Limit (0 = endless)", { "0", "5", "10", "20" }, 288,
 	function(value)
 		farm.runLimit = tonumber(value) or 0
 	end)
 
-local waveCard = card(farmRight, UDim2.new(1, 0, 0, 226), UDim2.new(0, 0, 0, 0))
-waveCard.LayoutOrder = 4
-cardHeader(waveCard, "Wave Farming")
-cardStatus.wave = statusBlock(waveCard, 56)
-toggleRowLabel(waveCard, "Wave Reset Farm", 112)
-local waveToggle = toggle(waveCard, UDim2.new(1, -18, 0, 130), false,
+UI.waveCard = card(farmRight, UDim2.new(1, 0, 0, 226), UDim2.new(0, 0, 0, 0))
+UI.waveCard.LayoutOrder = 4
+cardHeader(UI.waveCard, "Wave Farming")
+UI.cardStatus.wave = statusBlock(UI.waveCard, 56)
+toggleRowLabel(UI.waveCard, "Wave Reset Farm", 112)
+UI.waveToggle = toggle(UI.waveCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.waveFarm = state
 		if state then
@@ -4025,17 +4032,17 @@ local waveToggle = toggle(waveCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-cycleField(waveCard, "Reset After Wave", { "50", "10", "25", "100" }, 156,
+cycleField(UI.waveCard, "Reset After Wave", { "50", "10", "25", "100" }, 156,
 	function(value)
 		farm.waveResetAfter = tonumber(value) or 50
 	end)
 
-local arenaCard = card(farmRight, UDim2.new(1, 0, 0, 336), UDim2.new(0, 0, 0, 0))
-arenaCard.LayoutOrder = 5
-cardHeader(arenaCard, "Arena")
-cardStatus.arena = statusBlock(arenaCard, 56)
-toggleRowLabel(arenaCard, "Auto Arena", 112)
-local arenaToggle = toggle(arenaCard, UDim2.new(1, -18, 0, 130), false,
+UI.arenaCard = card(farmRight, UDim2.new(1, 0, 0, 336), UDim2.new(0, 0, 0, 0))
+UI.arenaCard.LayoutOrder = 5
+cardHeader(UI.arenaCard, "Arena")
+UI.cardStatus.arena = statusBlock(UI.arenaCard, 56)
+toggleRowLabel(UI.arenaCard, "Auto Arena", 112)
+UI.arenaToggle = toggle(UI.arenaCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.arena = state
 		if state then
@@ -4043,22 +4050,22 @@ local arenaToggle = toggle(arenaCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-cycleField(arenaCard, "Opponent Power (%)", { "100", "50", "75", "125", "150" }, 156,
+cycleField(UI.arenaCard, "Opponent Power (%)", { "100", "50", "75", "125", "150" }, 156,
 	function(value)
 		farm.arenaPower = tonumber(value) or 100
 	end)
-cycleField(arenaCard, "Session Fight Limit", { "20", "5", "10", "50" }, 222,
+cycleField(UI.arenaCard, "Session Fight Limit", { "20", "5", "10", "50" }, 222,
 	function(value)
 		farm.arenaLimit = tonumber(value) or 20
 	end)
-note(arenaCard, "Arena is currently closed by the game. This automation waits and rechecks every few minutes.", 288, 36)
+note(UI.arenaCard, "Arena is currently closed by the game. This automation waits and rechecks every few minutes.", 288, 36)
 
-local recoveryCard = card(farmRight, UDim2.new(1, 0, 0, 402), UDim2.new(0, 0, 0, 0))
-recoveryCard.LayoutOrder = 6
-cardHeader(recoveryCard, "Recovery")
-cardStatus.recovery = statusBlock(recoveryCard, 56)
-toggleRowLabel(recoveryCard, "Auto Retry On Defeat", 112)
-local retryToggle = toggle(recoveryCard, UDim2.new(1, -18, 0, 130), false,
+UI.recoveryCard = card(farmRight, UDim2.new(1, 0, 0, 402), UDim2.new(0, 0, 0, 0))
+UI.recoveryCard.LayoutOrder = 6
+cardHeader(UI.recoveryCard, "Recovery")
+UI.cardStatus.recovery = statusBlock(UI.recoveryCard, 56)
+toggleRowLabel(UI.recoveryCard, "Auto Retry On Defeat", 112)
+UI.retryToggle = toggle(UI.recoveryCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.retryDefeat = state
 		if state then
@@ -4066,8 +4073,8 @@ local retryToggle = toggle(recoveryCard, UDim2.new(1, -18, 0, 130), false,
 		end
 		refreshFarmStatus()
 	end)
-toggleRowLabel(recoveryCard, "Use Revive Tokens", 156)
-local reviveToggle = toggle(recoveryCard, UDim2.new(1, -18, 0, 174), false,
+toggleRowLabel(UI.recoveryCard, "Use Revive Tokens", 156)
+UI.reviveToggle = toggle(UI.recoveryCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.useRevive = state
 		if state then
@@ -4075,58 +4082,58 @@ local reviveToggle = toggle(recoveryCard, UDim2.new(1, -18, 0, 174), false,
 		end
 		refreshFarmStatus()
 	end)
-cycleField(recoveryCard, "Keep Revives", { "0", "5", "10" }, 200,
+cycleField(UI.recoveryCard, "Keep Revives", { "0", "5", "10" }, 200,
 	function(value)
 		farm.keepRevives = tonumber(value) or 0
 	end)
-cycleField(recoveryCard, "Rest After Losses (0 = off)", { "3", "0", "5" }, 266,
+cycleField(UI.recoveryCard, "Rest After Losses (0 = off)", { "3", "0", "5" }, 266,
 	function(value)
 		farm.restAfterLosses = tonumber(value) or 0
 	end)
-cycleField(recoveryCard, "Rest Duration (seconds)", { "60", "30", "120" }, 332,
+cycleField(UI.recoveryCard, "Rest Duration (seconds)", { "60", "30", "120" }, 332,
 	function(value)
 		farm.restDuration = tonumber(value) or 60
 	end)
 
-local modeTeamsCard = card(farmRight, UDim2.new(1, 0, 0, 304), UDim2.new(0, 0, 0, 0))
-modeTeamsCard.LayoutOrder = 7
-cardHeader(modeTeamsCard, "Mode Teams")
-cardStatus.modeTeams = statusBlock(modeTeamsCard, 56)
-cycleField(modeTeamsCard, "Mode",
+UI.modeTeamsCard = card(farmRight, UDim2.new(1, 0, 0, 304), UDim2.new(0, 0, 0, 0))
+UI.modeTeamsCard.LayoutOrder = 7
+cardHeader(UI.modeTeamsCard, "Mode Teams")
+UI.cardStatus.modeTeams = statusBlock(UI.modeTeamsCard, 56)
+cycleField(UI.modeTeamsCard, "Mode",
 	{ "Story", "Raid", "Boss Rush", "Elemental Rush", "World Boss", "Arena" }, 112,
 	function(value)
 		farm.modeTeamMode = value
 	end)
-cycleField(modeTeamsCard, "Saved Team", { "Current", "1", "2", "3", "4" }, 178,
+cycleField(UI.modeTeamsCard, "Saved Team", { "Current", "1", "2", "3", "4" }, 178,
 	function(value)
 		farm.modeTeamSlot = value == "Current" and 0 or (tonumber(value) or 0)
 	end)
-local applyTeamButton = button(modeTeamsCard, "Apply Team",
+UI.applyTeamButton = button(UI.modeTeamsCard, "Apply Team",
 	UDim2.new(1, -36, 0, 42), UDim2.new(0, 18, 0, 248))
-connect(applyTeamButton.MouseButton1Click, function()
+connect(UI.applyTeamButton.MouseButton1Click, function()
 	task.spawn(applyModeTeam)
 end)
 
-local rotationCard = card(farmRight, UDim2.new(1, 0, 0, 248), UDim2.new(0, 0, 0, 0))
-rotationCard.LayoutOrder = 8
-cardHeader(rotationCard, "Raid Rotation")
-cardStatus.rotation = statusBlock(rotationCard, 56)
-toggleRowLabel(rotationCard, "Rotate Selected Raid Bosses", 112)
-local rotateToggle = toggle(rotationCard, UDim2.new(1, -18, 0, 130), false,
+UI.rotationCard = card(farmRight, UDim2.new(1, 0, 0, 248), UDim2.new(0, 0, 0, 0))
+UI.rotationCard.LayoutOrder = 8
+cardHeader(UI.rotationCard, "Raid Rotation")
+UI.cardStatus.rotation = statusBlock(UI.rotationCard, 56)
+toggleRowLabel(UI.rotationCard, "Rotate Selected Raid Bosses", 112)
+UI.rotateToggle = toggle(UI.rotationCard, UDim2.new(1, -18, 0, 130), false,
 	function(state)
 		farm.raidRotate = state
 		refreshFarmStatus()
 	end)
-toggleRowLabel(rotationCard, "Choose Difficulty by Team Power", 156)
-local powerDiffToggle = toggle(rotationCard, UDim2.new(1, -18, 0, 174), false,
+toggleRowLabel(UI.rotationCard, "Choose Difficulty by Team Power", 156)
+UI.powerDiffToggle = toggle(UI.rotationCard, UDim2.new(1, -18, 0, 174), false,
 	function(state)
 		farm.raidPowerDiff = state
 		refreshFarmStatus()
 	end)
-note(rotationCard, "Rotation cycles the Raid boss each start. Power difficulty picks NORMAL, NIGHTMARE, or ABYSS from team power.", 200, 40)
+note(UI.rotationCard, "Rotation cycles the Raid boss each start. Power difficulty picks NORMAL, NIGHTMARE, or ABYSS from team power.", 200, 40)
 
 
-local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 134), false,
+UI.autoAllToggle = toggle(UI.farmCard, UDim2.new(1, -18, 0, 134), false,
 	function(state)
 		farm.battle = state
 		battleToggle.set(state)
@@ -4165,8 +4172,8 @@ local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 134), false,
 		refreshFarmStatus(state and "Auto All on" or "Auto All off")
 	end)
 
-connect(farmStopButton.MouseButton1Click, function()
-	autoAllToggle.set(false)
+connect(UI.farmStopButton.MouseButton1Click, function()
+	UI.autoAllToggle.set(false)
 	farm.battle = false
 	battleToggle.set(false)
 	fireSetting("auto", false)
@@ -4181,7 +4188,7 @@ connect(farmStopButton.MouseButton1Click, function()
 	farm.afk = false
 	afkToggle.set(false)
 	farm.summon = false
-	if summonToggle then summonToggle.set(false) end
+	if UI.summonToggle then UI.summonToggle.set(false) end
 	farm.bestHeroes = false
 	if bestHeroToggle then bestHeroToggle.set(false) end
 	farm.bestPet = false
@@ -4195,39 +4202,39 @@ connect(farmStopButton.MouseButton1Click, function()
 	farm.gear5 = false
 	if gear5Toggle then gear5Toggle.set(false) end
 	farm.priority = false
-	priorityToggle.set(false)
+	UI.priorityToggle.set(false)
 	farm.elemRush = false
-	elemToggle.set(false)
+	UI.elemToggle.set(false)
 	farm.elemUseKeys = false
-	elemKeysToggle.set(false)
+	UI.elemKeysToggle.set(false)
 	farm.bossRush = false
-	rushToggle.set(false)
+	UI.rushToggle.set(false)
 	fireSetting("opt", { "rushAuto", false })
 	farm.worldBoss = false
-	worldBossToggle.set(false)
+	UI.worldBossToggle.set(false)
 	farm.guildBoss = false
-	guildToggle.set(false)
+	UI.guildToggle.set(false)
 	farm.secretBoss = false
-	secretToggle.set(false)
+	UI.secretToggle.set(false)
 	farm.specials = false
-	specialsToggle.set(false)
+	UI.specialsToggle.set(false)
 	farm.gearAbilities = false
-	gearAbilitiesToggle.set(false)
+	UI.gearAbilitiesToggle.set(false)
 	farm.chapterRun = false
-	chapterToggle.set(false)
+	UI.chapterToggle.set(false)
 	farm.waveFarm = false
-	waveToggle.set(false)
+	UI.waveToggle.set(false)
 	fireSetting("opt", { "waveReset", 0 })
 	farm.arena = false
-	arenaToggle.set(false)
+	UI.arenaToggle.set(false)
 	farm.retryDefeat = false
-	retryToggle.set(false)
+	UI.retryToggle.set(false)
 	farm.useRevive = false
-	reviveToggle.set(false)
+	UI.reviveToggle.set(false)
 	farm.raidRotate = false
-	rotateToggle.set(false)
+	UI.rotateToggle.set(false)
 	farm.raidPowerDiff = false
-	powerDiffToggle.set(false)
+	UI.powerDiffToggle.set(false)
 	farm.restUntil = 0
 	equipDetail = ""
 	upgradeDetail = ""
@@ -4281,7 +4288,7 @@ connect(RunService.RenderStepped, function(delta)
 			pingFill.BackgroundColor3 = ping < 100 and C.green or C.accent
 		end
 		local elapsed = math.floor(os.clock() - sessionStart)
-		sessionLabel.Text = string.format("%dm %02ds",
+		UI.sessionLabel.Text = string.format("%dm %02ds",
 			math.floor(elapsed / 60), elapsed % 60)
 	end
 end)
