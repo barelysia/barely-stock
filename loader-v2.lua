@@ -1,0 +1,92 @@
+-- Barely Stock v2 :: loader.lua
+-- Thin modular bootstrapper (avoids Luau chunk local/register limits on Delta).
+-- Placeholders appear EXACTLY ONCE each for Worker key-gated injection.
+
+pcall(function()
+    game:GetService("StarterGui"):SetCore("SendNotification", {
+        Title = "Barely Stock v2",
+        Text = "Loading modular GUI...",
+        Duration = 3,
+    })
+end)
+
+repeat task.wait() until game:IsLoaded()
+
+local STOCK_URL = "__STOCK_URL__"
+local STOCK_TOKEN = "__STOCK_TOKEN__"
+
+-- Point this to your public repo raw base URL (or Cloudflare Worker /modules/ path)
+local MODULE_BASE = "https://raw.githubusercontent.com/barelysia/barely-stock/main/modules/"
+
+local function loadMod(name)
+    local ok, src = pcall(function()
+        return game:HttpGet(MODULE_BASE .. name .. ".lua")
+    end)
+    if not ok or type(src) ~= "string" or #src == 0 then
+        warn("[BarelyStockV2] Failed to fetch module: " .. name)
+        return nil
+    end
+    local chunk, err = loadstring(src)
+    if not chunk then
+        warn("[BarelyStockV2] Compile error in " .. name .. ": " .. tostring(err))
+        return nil
+    end
+    local runOk, mod = pcall(chunk)
+    if not runOk then
+        warn("[BarelyStockV2] Runtime error in " .. name .. ": " .. tostring(mod))
+        return nil
+    end
+    return mod
+end
+
+local cfg = loadMod("config")
+local G = loadMod("game")
+local UI = loadMod("ui")
+if not (cfg and G and UI) then
+    warn("[BarelyStockV2] Core module load failed.")
+    return
+end
+
+cfg.State.stockUrl = STOCK_URL
+cfg.State.stockToken = STOCK_TOKEN
+
+local app = UI.createApp(cfg)
+
+-- Home Tab
+local home = app.addTab("Home")
+local info = app.addCard(home, "Welcome", "master")
+app.addNote(info, "Barely Stock v2 Modular is running. Each module loads separately so Delta never hits the 200-local Luau limit.")
+app.addNote(info, "Test in alt YOOPLY003 first. Resource-spending toggles stay OFF by default.")
+
+-- Optional feature modules (isolated via pcall so one failure never kills the GUI)
+local farm = loadMod("farm")
+if farm and farm.buildTab then
+    local ok, err = pcall(farm.buildTab, cfg, G, app)
+    if not ok then warn("[BarelyStockV2] Farm tab err: " .. tostring(err)) end
+end
+
+local econ = loadMod("economy")
+if econ and econ.buildTab then
+    local ok, err = pcall(econ.buildTab, cfg, G, app)
+    if not ok then warn("[BarelyStockV2] Economy tab err: " .. tostring(err)) end
+end
+
+local mon = loadMod("monitor")
+if mon and mon.buildTab then
+    local ok, err = pcall(mon.buildTab, cfg, G, app)
+    if not ok then warn("[BarelyStockV2] Monitor tab err: " .. tostring(err)) end
+end
+
+-- Settings Tab
+local settings = app.addTab("Settings")
+local stCard = app.addCard(settings, "Controls")
+app.addButton(stCard, "Refresh Status", function()
+    app.refreshStatus()
+end)
+app.addButton(stCard, "Stop All Toggles", function()
+    cfg.stopAll()
+    app.refreshToggles()
+    app.refreshStatus()
+end, true)
+
+app.selectTab("Home")
