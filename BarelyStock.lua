@@ -1,8 +1,7 @@
 -- Barely Stock in-game GUI for Anime Pixel Legends.
--- Read-only stock monitoring with a script-hub style window: sidebar tabs,
--- account stats, a live stock list, and monitor controls that send
--- snapshots to your own dashboard server. Fires no remotes and changes
--- no game state.
+-- Script-hub style window: sidebar tabs, account stats, a live stock
+-- list, monitor controls that send snapshots to your own dashboard
+-- server, and a Farm tab that uses the game's own auto pathways.
 --
 -- Config: replace the two placeholders below with your dashboard URL
 -- (for example http://192.168.1.10:3000) and your STOCK_TOKEN, or type
@@ -775,7 +774,7 @@ local function showTab(name)
 	end
 end
 
-local tabNames = { "Home", "Stock", "Monitor", "Settings" }
+local tabNames = { "Home", "Stock", "Farm", "Monitor", "Settings" }
 for index, name in ipairs(tabNames) do
 	local btn = new("TextButton", {
 		BackgroundColor3 = C.sidebar,
@@ -1290,6 +1289,434 @@ genv.__BarelyStockCleanup = cleanup
 connect(stopAllButton.MouseButton1Click, function()
 	notify("Barely Stock", "Stopped. Execute again to reopen.")
 	cleanup()
+end)
+
+-- Farm tab. Uses the game's own auto pathways found by read-only
+-- discovery: the Setting event for auto toggles, Story and Raid
+-- start invokes, Claim invokes, and the public PetsUI hatch calls.
+-- Auto summon is intentionally not included, its pathway is not
+-- verified yet.
+local farmPage = pages.Farm
+local farmScroll = new("ScrollingFrame", {
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	Size = UDim2.new(1, 0, 1, 0),
+	ScrollBarThickness = 4,
+	ScrollBarImageColor3 = C.toggleOff,
+	CanvasSize = UDim2.new(0, 0, 0, 0),
+	AutomaticCanvasSize = Enum.AutomaticSize.Y,
+}, farmPage)
+new("UIListLayout", {
+	Padding = UDim.new(0, 16),
+	SortOrder = Enum.SortOrder.LayoutOrder,
+}, farmScroll)
+
+local farm = {
+	battle = false,
+	storyMode = false,
+	raid = false,
+	claim = false,
+	hatch = false,
+	afk = false,
+	diff = 1,
+}
+local farmLoops = { claim = false, hatch = false, afk = false }
+
+local farmCard = card(farmScroll, UDim2.new(1, -8, 0, 118), UDim2.new(0, 0, 0, 0))
+farmCard.LayoutOrder = 1
+label(farmCard, "Farming", UDim2.new(1, -36, 0, 26),
+	UDim2.new(0, 18, 0, 14), 17, C.text, true)
+label(farmCard, "Auto All", UDim2.new(1, -130, 0, 30),
+	UDim2.new(0, 18, 0, 48), 15, C.text, false)
+local farmStatus = label(farmCard, "Status: idle",
+	UDim2.new(1, -36, 0, 36), UDim2.new(0, 18, 0, 78), 12, C.muted, false)
+farmStatus.TextWrapped = true
+farmStatus.TextYAlignment = Enum.TextYAlignment.Top
+
+local function setFarmStatus(text)
+	farmStatus.Text = "Status: " .. text .. " (" .. timeText() .. ")"
+end
+
+local function farmSummary()
+	local parts = {}
+	if farm.battle then table.insert(parts, "Battle") end
+	if farm.storyMode == true then
+		table.insert(parts, "Story Next")
+	elseif farm.storyMode == "repeat" then
+		table.insert(parts, "Story Repeat")
+	end
+	if farm.raid then table.insert(parts, "Raid") end
+	if farm.claim then table.insert(parts, "Claim") end
+	if farm.hatch then table.insert(parts, "Hatch") end
+	if farm.afk then table.insert(parts, "Anti AFK") end
+	if #parts == 0 then
+		return "idle"
+	end
+	return table.concat(parts, ", ")
+end
+
+local function refreshFarmStatus(action)
+	if action then
+		setFarmStatus(farmSummary() .. " | " .. action)
+	else
+		setFarmStatus(farmSummary())
+	end
+end
+
+local function getRemote(name)
+	local folder = ReplicatedStorage:FindFirstChild("Remotes")
+	if not folder then
+		return nil
+	end
+	return folder:FindFirstChild(name)
+end
+
+local function fireSetting(key, value)
+	local remote = getRemote("Setting")
+	if not remote then
+		return false, "Setting remote missing"
+	end
+	local ok, err = pcall(function()
+		remote:FireServer(key, value)
+	end)
+	return ok, err
+end
+
+local function invokeRemote(name, ...)
+	local remote = getRemote(name)
+	if not remote then
+		return false, name .. " remote missing"
+	end
+	local args = { ... }
+	local ok, result = pcall(function()
+		return remote:InvokeServer(table.unpack(args))
+	end)
+	return ok, result
+end
+
+local function waitWhile(seconds, flagName)
+	local waited = 0
+	while alive and farm[flagName] and waited < seconds do
+		task.wait(1)
+		waited = waited + 1
+	end
+	return alive and farm[flagName]
+end
+
+local function claimAll()
+	local actions = { "all", "daily", "group", "bonus", "offline" }
+	local done = 0
+	for _, action in ipairs(actions) do
+		local ok = invokeRemote("Claim", action)
+		if ok then
+			done = done + 1
+		end
+		task.wait(0.4 + math.random() * 0.6)
+	end
+	return done
+end
+
+local function startClaimLoop()
+	if farmLoops.claim then
+		return
+	end
+	farmLoops.claim = true
+	task.spawn(function()
+		while alive and farm.claim do
+			local done = claimAll()
+			refreshFarmStatus("claimed " .. done .. " checks")
+			if not waitWhile(math.random(45, 90), "claim") then
+				break
+			end
+		end
+		farmLoops.claim = false
+	end)
+end
+
+local function startHatchLoop()
+	if farmLoops.hatch then
+		return
+	end
+	farmLoops.hatch = true
+	task.spawn(function()
+		while alive and farm.hatch do
+			local data = getData()
+			local hatched = false
+			if data then
+				local okPets, PetsUI = pcall(function()
+					return require(ReplicatedStorage.Client.PetsUI)
+				end)
+				if okPets and type(PetsUI) == "table" then
+					local eggs = tonumber(data.petEggs) or 0
+					if eggs > 0 and type(PetsUI.Hatch) == "function" then
+						local count = math.min(10, eggs)
+						local ok = pcall(PetsUI.Hatch, count)
+						if ok then
+							hatched = true
+							refreshFarmStatus("hatched " .. count .. " pet eggs")
+						end
+					end
+					local beastEggs = tonumber(data.beastEggs) or 0
+					if beastEggs > 0 and type(PetsUI.HatchBeast) == "function" then
+						local count = math.min(10, beastEggs)
+						local ok = pcall(PetsUI.HatchBeast, count)
+						if ok then
+							hatched = true
+							refreshFarmStatus("hatched " .. count .. " beast eggs")
+						end
+					end
+				end
+			end
+			if not hatched then
+				refreshFarmStatus("no eggs to hatch")
+			end
+			if not waitWhile(math.random(20, 40), "hatch") then
+				break
+			end
+		end
+		farmLoops.hatch = false
+	end)
+end
+
+local function startAfkLoop()
+	if farmLoops.afk then
+		return
+	end
+	farmLoops.afk = true
+	task.spawn(function()
+		local VirtualUser = game:GetService("VirtualUser")
+		while alive and farm.afk do
+			pcall(function()
+				VirtualUser:CaptureController()
+				VirtualUser:ClickButton2(Vector2.new())
+			end)
+			if not waitWhile(math.random(50, 70), "afk") then
+				break
+			end
+		end
+		farmLoops.afk = false
+	end)
+end
+
+local farmTogglesCard = card(farmScroll, UDim2.new(1, -8, 0, 356), UDim2.new(0, 0, 0, 0))
+farmTogglesCard.LayoutOrder = 2
+label(farmTogglesCard, "Auto toggles", UDim2.new(1, -36, 0, 26),
+	UDim2.new(0, 18, 0, 14), 17, C.text, true)
+
+local function farmRow(rowIndex, text)
+	local y = 48 + (rowIndex - 1) * 48
+	label(farmTogglesCard, text, UDim2.new(1, -130, 0, 30),
+		UDim2.new(0, 18, 0, y), 15, C.text, false)
+	return y + 15
+end
+
+local battleToggle, raidToggle, claimToggle, hatchToggle, afkToggle
+local storyModeButton
+
+local function applyStoryMode(mode, fire)
+	farm.storyMode = mode
+	if storyModeButton then
+		local text = "Story Auto: Off"
+		if mode == true then
+			text = "Story Auto: Next"
+		elseif mode == "repeat" then
+			text = "Story Auto: Repeat"
+		end
+		storyModeButton.Text = text
+	end
+	if fire then
+		local ok, err = fireSetting("storyAuto", mode)
+		if not ok then
+			refreshFarmStatus("storyAuto failed: " .. tostring(err):sub(1, 60))
+			return
+		end
+	end
+	refreshFarmStatus()
+end
+
+battleToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(1, "Auto Battle")), false,
+	function(state)
+		farm.battle = state
+		local ok, err = fireSetting("auto", state)
+		if not ok then
+			refreshFarmStatus("auto failed: " .. tostring(err):sub(1, 60))
+		else
+			refreshFarmStatus()
+		end
+	end)
+
+label(farmTogglesCard, "Story Auto mode", UDim2.new(1, -220, 0, 30),
+	UDim2.new(0, 18, 0, 96), 15, C.text, false)
+storyModeButton = button(farmTogglesCard, "Story Auto: Off",
+	UDim2.new(0, 190, 0, 38), UDim2.new(1, -208, 0, 92))
+connect(storyModeButton.MouseButton1Click, function()
+	if farm.storyMode == false then
+		applyStoryMode(true, true)
+	elseif farm.storyMode == true then
+		applyStoryMode("repeat", true)
+	else
+		applyStoryMode(false, true)
+	end
+end)
+
+raidToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(3, "Raid Auto")), false,
+	function(state)
+		farm.raid = state
+		local ok, err = fireSetting("raidAuto", state)
+		if not ok then
+			refreshFarmStatus("raidAuto failed: " .. tostring(err):sub(1, 60))
+		else
+			refreshFarmStatus()
+		end
+	end)
+
+claimToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(4, "Auto Claim")), false,
+	function(state)
+		farm.claim = state
+		if state then
+			startClaimLoop()
+		end
+		refreshFarmStatus()
+	end)
+
+hatchToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(5, "Auto Hatch Eggs")), false,
+	function(state)
+		farm.hatch = state
+		if state then
+			startHatchLoop()
+		end
+		refreshFarmStatus()
+	end)
+
+afkToggle = toggle(farmTogglesCard, UDim2.new(1, -18, 0, farmRow(6, "Anti AFK")), false,
+	function(state)
+		farm.afk = state
+		if state then
+			startAfkLoop()
+		end
+		refreshFarmStatus()
+	end)
+
+label(farmTogglesCard, "Auto Hatch consumes your pet and beast eggs.",
+	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 328), 12, C.muted, false)
+
+local autoAllToggle = toggle(farmCard, UDim2.new(1, -18, 0, 63), false,
+	function(state)
+		farm.battle = state
+		battleToggle.set(state)
+		fireSetting("auto", state)
+		applyStoryMode(state and true or false, true)
+		farm.raid = state
+		raidToggle.set(state)
+		fireSetting("raidAuto", state)
+		farm.claim = state
+		claimToggle.set(state)
+		if state then
+			startClaimLoop()
+		end
+		farm.hatch = state
+		hatchToggle.set(state)
+		if state then
+			startHatchLoop()
+		end
+		farm.afk = state
+		afkToggle.set(state)
+		if state then
+			startAfkLoop()
+		end
+		refreshFarmStatus(state and "Auto All on" or "Auto All off")
+	end)
+
+local farmActionsCard = card(farmScroll, UDim2.new(1, -8, 0, 196), UDim2.new(0, 0, 0, 0))
+farmActionsCard.LayoutOrder = 3
+label(farmActionsCard, "Actions", UDim2.new(1, -36, 0, 26),
+	UDim2.new(0, 18, 0, 14), 17, C.text, true)
+
+local startStoryButton = button(farmActionsCard, "Start Story (next stage)",
+	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 52))
+local diffButton = button(farmActionsCard, "Diff 1",
+	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 52))
+local startRaidButton = button(farmActionsCard, "Start Raid",
+	UDim2.new(0.5, -27, 0, 44), UDim2.new(0, 18, 0, 108))
+local claimNowButton = button(farmActionsCard, "Claim Now",
+	UDim2.new(0.5, -27, 0, 44), UDim2.new(0.5, 9, 0, 108))
+label(farmActionsCard, "Auto summon is not included yet, its pathway is unverified.",
+	UDim2.new(1, -36, 0, 18), UDim2.new(0, 18, 0, 164), 12, C.muted, false)
+
+connect(diffButton.MouseButton1Click, function()
+	farm.diff = farm.diff % 4 + 1
+	diffButton.Text = "Diff " .. farm.diff
+end)
+
+connect(startStoryButton.MouseButton1Click, function()
+	task.spawn(function()
+		local data = getData()
+		local stage = 1
+		if data and type(data.story) == "table" then
+			local highest = 0
+			for key, value in pairs(data.story) do
+				local num = tonumber(key)
+				if num and value and value ~= 0 and num > highest then
+					highest = num
+				end
+			end
+			stage = highest + 1
+		end
+		local cap = 65
+		pcall(function()
+			local Story = require(ReplicatedStorage.Shared.Story)
+			if type(Story.Count) == "number" and Story.Count > 0 then
+				cap = Story.Count
+			end
+		end)
+		if stage > cap then
+			stage = cap
+		end
+		local ok, result = invokeRemote("Story", "start", stage, farm.diff)
+		if ok then
+			refreshFarmStatus("story start stage " .. stage .. " diff " .. farm.diff)
+		else
+			refreshFarmStatus("story start failed: " .. tostring(result):sub(1, 60))
+		end
+	end)
+end)
+
+connect(startRaidButton.MouseButton1Click, function()
+	task.spawn(function()
+		local ok, result = invokeRemote("Raid", "start")
+		if ok then
+			refreshFarmStatus("raid start sent")
+		else
+			refreshFarmStatus("raid start failed: " .. tostring(result):sub(1, 60))
+		end
+	end)
+end)
+
+connect(claimNowButton.MouseButton1Click, function()
+	task.spawn(function()
+		local done = claimAll()
+		refreshFarmStatus("claimed " .. done .. " checks")
+	end)
+end)
+
+-- Reflect the game's current auto states on load, without firing.
+task.spawn(function()
+	local data = getData()
+	if not data then
+		return
+	end
+	if data.auto == true then
+		farm.battle = true
+		battleToggle.set(true)
+	end
+	if data.storyAuto == true or data.storyAuto == "repeat" then
+		applyStoryMode(data.storyAuto, false)
+	end
+	if data.raidAuto == true then
+		farm.raid = true
+		raidToggle.set(true)
+	end
+	refreshFarmStatus()
 end)
 
 -- Live meters: session timer, FPS, ping.
