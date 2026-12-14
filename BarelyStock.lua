@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-farmstatus"
+S.version="v2026.12.14-monitorfix"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -769,7 +769,8 @@ table.insert(g.items,a)
 end
 end
 if type(F.attachTelemetry)=="function"then
-pcall(F.attachTelemetry,g,c)
+local ok,err=pcall(F.attachTelemetry,g,c)
+if not ok then g.telemetryError="Telemetry unavailable" warn("[Barely Monitor] telemetry generation failed") end
 end
 return g
 end
@@ -1478,8 +1479,8 @@ end)
 return S.trimToken(a)
 end
 function S.saveConnection()
-pcall(function()
-if not writefile then return end
+local ok,err=pcall(function()
+if not writefile then error("File API unavailable") end
 if makefolder and isfolder and not isfolder("BarelyStockProfiles")then
 makefolder("BarelyStockProfiles")
 end
@@ -1491,6 +1492,8 @@ token=tok,
 enabled=S.monitoring and true or false,
 }))
 end)
+if not ok then return false,"Cannot save connection on this device" end
+return true
 end
 function S.savedToken()
 if S.savedTokenCache==nil then
@@ -1540,6 +1543,7 @@ else
 UI.tokenBox.Text=S.savedToken()
 end
 function S.sendOnce(f)
+local generation=S.monitorGen
 local h=S.currentToken()
 if h==""then
 S.setStatus("Waiting token",C.muted)
@@ -1567,7 +1571,7 @@ local b=HttpService:JSONEncode(e)
 if not f and b==S.lastSentJson
 and os.clock()-S.lastSentAt<60 then
 S.setStatus("Connected",C.green)
-S.setDetail(S.timeText())
+S.setDetail(S.lastSentTime or "never")
 return true
 end
 S.setStatus("Connecting...",C.muted)
@@ -1580,6 +1584,7 @@ Headers={
 },
 Body=HttpService:JSONEncode(c),
 })
+if generation~=S.monitorGen or S.alive==false then return false end
 if not i then
 S.setStatus("Error: "..tostring(a),C.red)
 S.notify("Barely Hub","Send failed. Check your connection.")
@@ -1589,6 +1594,7 @@ local d=a and(a.StatusCode or a.Status)
 if d==200 then
 S.lastSentJson=b
 S.lastSentAt=os.clock()
+S.lastSentTime=S.timeText()
 S.setStatus("Connected",C.green)
 S.setDetail(S.timeText())
 if not S.firstSendDone then
@@ -1617,7 +1623,10 @@ end
 S.setStatus(S.currentToken()==""and"Waiting token"or"Connecting...",C.muted)
 task.spawn(function()
 while S.monitoring and S.monitorGen==g do
-S.sendOnce(false)
+local ok=pcall(S.sendOnce,false)
+if not ok and S.monitoring and S.monitorGen==g then
+S.setStatus("Sync error, retrying next interval",C.red)
+end
 local a=0
 while S.monitoring and S.monitorGen==g and a<INTERVAL_SECONDS do
 task.wait(1)
@@ -1663,7 +1672,8 @@ return
 end
 local a=S.trimToken(UI.tokenBox.Text)
 if a~=""then S.saveToken(a)end
-S.saveConnection()
+local saved,saveError=S.saveConnection()
+if not saved then S.setStatus(saveError,C.red) return end
 S.setStatus("Saved on this device",C.green)
 S.notify("Barely Hub","Monitor connection saved on this device.")
 if S.monitoring then
@@ -1672,7 +1682,8 @@ end
 end)
 S.connect(UI.sendNowButton.MouseButton1Click,function()
 task.spawn(function()
-S.sendOnce(true)
+local ok=pcall(S.sendOnce,true)
+if not ok then S.setStatus("Sync error, try Send Now again",C.red) end
 end)
 end)
 S.connect(UI.openSiteButton.MouseButton1Click,function()
