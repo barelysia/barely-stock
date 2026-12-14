@@ -1272,12 +1272,18 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   };
   const NOTABLE_PETS = new Set(["cursed queen", "ten-tails", "wish dragon"]);
   const HIDDEN_CATEGORIES = new Set(["ingredients", "scrolls"]);
+  const JUNK_GEAR_NAMES = new Set([
+    "hp", "atk", "def", "l", "r", "s", "t", "sp", "spd", "en",
+    "crit", "critdmg", "heal", "dr", "ls", "dmg", "dodge", "level", "rarity"
+  ]);
 
   function visibleItems(account) {
     return (account.items || []).filter((i) => {
       const cat = String(i.category || "").toLowerCase();
       const rarity = String(i.rarity || "").toLowerCase();
       const nameLow = String(i.name || "").trim().toLowerCase();
+      const count = Number(i.count);
+      if (!Number.isFinite(count) || count <= 0 || !Number.isInteger(count)) return false;
       if (HIDDEN_CATEGORIES.has(cat)) return false;
       if (i.raw && i.raw.source === "owned") return false;
       if (cat === "heroes") {
@@ -1288,6 +1294,11 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
         if (i.limited === true) return true;
         if (rarity === "common" || rarity === "uncommon" || rarity === "rare") return false;
         return rarity === "secret" || rarity === "divine" || rarity === "mythic" || rarity === "legendary" || rarity === "epic";
+      }
+      if (cat === "gear") {
+        if (JUNK_GEAR_NAMES.has(nameLow) || /^[gp]\d+$/i.test(nameLow)) return false;
+        if (i.limited === true) return true;
+        return rarity === "secret" || rarity === "divine" || rarity === "mythic" || rarity === "legendary";
       }
       return true;
     });

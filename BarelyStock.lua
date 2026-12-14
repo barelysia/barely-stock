@@ -715,68 +715,31 @@ iconAlt=f or u,
 end
 m=true
 end
-local function f(k,s)
-if type(k)~="table"or s>3 or p[k]then
-return
+local eqMod=nil
+pcall(function()
+local sh=ReplicatedStorage:FindFirstChild("Shared")
+local eq=sh and sh:FindFirstChild("Equip")
+if eq then eqMod=require(eq) end
+end)
+local numRarity={[1]="Common",[2]="Rare",[3]="Epic",[4]="Legendary",[5]="Mythic",[6]="Limited",[7]="Secret",[8]="Divine"}
+if type(c.gear)=="table"then
+for _,a in pairs(c.gear)do
+if type(a)=="table"and a.t~=nil then
+local def=nil
+if eqMod and type(eqMod.Def)=="function"then
+local okDef,resDef=pcall(eqMod.Def,a.t)
+if okDef and type(resDef)=="table"then def=resDef end
 end
-p[k]=true
-local o=k.k or k.id or k.gearId
-if type(o)=="string"then
-local a=k.count or k.amount or k.qty or 1
-j(o,type(a)=="number"and a or 1,
-b(k.rarity)or b(o),
-k.limited==true,S.entryIcon(k))
-return
-end
-for q,a in pairs(k)do
-if type(a)=="number"and type(q)=="string"then
-j(q,a,b(q),q:lower():find("limited",1,true)~=nil)
-elseif type(a)=="string"and type(q)=="number"then
-j(a,1,b(a),a:lower():find("limited",1,true)~=nil)
-elseif type(a)=="table"then
-local x=a.k or a.id or a.name or a.type or a.gearId
-if type(x)=="string"then
-local u=a.count or a.amount or a.qty or a.quantity or 1
-local r=b(a.rarity)or b(a.rarityName)
-or b(a.tier)or b(x)
-local v=a.limited==true
-or x:lower():find("limited",1,true)~=nil
-or r=="Limited"
-local y,w=S.iconFor(d,x:gsub("^gear[_%-]",""))
-j(x,type(u)=="number"and u or 1,r,v,
-S.entryIcon(a)or y,w)
-elseif type(q)=="string"and(type(a.count)=="number"
-or type(a.amount)=="number"or type(a.qty)=="number")then
-local r=b(a.rarity)or b(q)
-j(q,a.count or a.amount or a.qty,r,
-a.limited==true or r=="Limited",S.entryIcon(a))
-else
-f(a,s+1)
+local rawName=(def and (def.name or def.key or def.id)) or tostring(a.t)
+local rNum=tonumber(a.r) or (def and tonumber(def.r))
+local rName=(rNum and numRarity[rNum]) or b(a.rarity) or b(rawName)
+local isLim=(rNum==6) or a.limited==true or tostring(rawName):lower():find("limited",1,true)~=nil
+local iconKey=tostring((def and (def.key or def.id)) or a.t):gsub("^gear[_%-]","")
+local y,w=S.iconFor(d,iconKey)
+j(tostring(rawName),1,rName,isLim,S.entryIcon(a) or y,w)
 end
 end
-end
-end
-local a={
-"gear","gears","equipment","equipments","equipped",
-"weapons","weapon","accessories","artifacts","relics",
-"gearBag","gearInventory","ownedGear","ownedGears",
-}
-local o={}
-for _,k in ipairs(a)do
-if type(c[k])=="table"then
-o[k]=true
-f(c[k],1)
-end
-end
-for r,q in pairs(c)do
-if type(r)=="string"and type(q)=="table"and not o[r]then
-local k=r:lower()
-if k:find("gear",1,true)or k:find("equip",1,true)
-or k:find("weapon",1,true)or k:find("artifact",1,true)
-or k:find("relic",1,true)or k:find("accessor",1,true)then
-f(q,1)
-end
-end
+m=true
 end
 for _,k in pairs(i)do
 table.insert(e[6],k)
