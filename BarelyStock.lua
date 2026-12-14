@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-storyguard"
+S.version="v2026.12.14-storyfix"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -2169,18 +2169,20 @@ if (F.stageClearVisible and F.stageClearVisible()) or (F.teamFellVisible and F.t
 F.storyBattleCache={at=os.clock(),active=false,evidence="result screen"}
 return false,"result screen"
 end
+if F.waveModeState and F.waveModeState(data,forceFresh) then
+F.storyBattleCache={at=os.clock(),active=false,evidence="Infinity Waves hub"}
+return false,"Infinity Waves hub"
+end
 local active,evidence=false,""
 pcall(function()
 local sui=ReplicatedStorage:FindFirstChild("Client") and ReplicatedStorage.Client:FindFirstChild("StoryUI")
 if sui then
 local ok,mod=pcall(require,sui)
 if ok and type(mod)=="table"then
-for _,fn in ipairs({"InStory","InBattle","IsActive","IsInStory"})do
+for _,fn in ipairs({"InStory","InBattle","IsInStory"})do
 if type(mod[fn])=="function"then
 local ok2,v=pcall(mod[fn])
 if ok2 and v==true then active=true evidence="StoryUI."..fn break end
-elseif mod[fn]==true then
-active=true evidence="StoryUI."..fn break
 end
 end
 end
@@ -2189,30 +2191,7 @@ end)
 if not active and type(data)=="table"then
 if data.inStory==true or data.storyActive==true or data.inStoryBattle==true then
 active=true evidence="data story flag"
-else
-for _,key in ipairs({"mode","battleMode","currentMode","activity","state"})do
-local v=data[key]
-if type(v)=="string"and string.find(string.lower(v),"story",1,true)then
-active=true evidence="data "..key.."="..v break
 end
-end
-end
-end
-if not active then
-pcall(function()
-local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
-if not pg then return end
-for _,obj in ipairs(pg:GetDescendants())do
-if obj:IsA("TextLabel")and F.guiVisible(obj)and not(UI.gui and obj:IsDescendantOf(UI.gui))then
-local txt=string.upper(obj.Text or "")
-if string.match(txt,"WAVE%s+%d+%s*/%s*%d+")then
-active=true evidence="Story wave HUD ("..txt:sub(1,24)..")" break
-elseif string.match(txt,"STAGE%s+%d+%s*%-%s*%d+")and not string.find(txt,"CLEAR",1,true)and not string.find(txt,"SELECT",1,true)then
-active=true evidence="Story stage HUD ("..txt:sub(1,24)..")" break
-end
-end
-end
-end)
 end
 F.storyBattleCache={at=os.clock(),active=active,evidence=evidence}
 return active,evidence
