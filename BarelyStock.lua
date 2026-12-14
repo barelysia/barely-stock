@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-storynext"
+S.version="v2026.12.14-farmstatus"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -1873,6 +1873,8 @@ UI.farmUiRefs={}
 F.rankedHeroes,F.teamSize=nil,nil
 F.farmLastRaidAttempt=0
 UI.cardStatus={}
+F.cardDetails={}
+F.cardFlags={raid={"raid"},summon={"summon"},rewards={"claim","hatch"},equip={"bestHeroes","bestPet","bestGear"},upgrades={"level80","dupe5","gear5"},crests={"crests"},taiyaki={"taiyaki"},elem={"elemRush"},rush={"bossRush"},bosses={"worldBoss","guildBoss","secretBoss"},battle={"specials","gearAbilities"},chapter={"chapterRun"},wave={"waveFarm"},arena={"arena"},recovery={"retryDefeat","useRevive"},session={"battle","afk"}}
 F.equipDetail=""
 F.upgradeDetail=""
 F.crestDetail=""
@@ -2025,6 +2027,11 @@ local a={}
 if farm.battle then table.insert(a,"Battle")end
 if farm.afk then table.insert(a,"Anti AFK")end
 UI.cardStatus.session.Text=#a>0 and table.concat(a,", ")or"Off"
+end
+for key,detail in pairs(F.cardDetails) do
+local active=false
+for _,flag in ipairs(F.cardFlags[key] or {}) do if farm[flag] then active=true break end end
+if active and UI.cardStatus[key] then UI.cardStatus[key].Text=detail else F.cardDetails[key]=nil end
 end
 end
 function F.setUpgradeStatus(a)
@@ -2694,7 +2701,7 @@ if F.farmLoops.taiyaki then return end
 F.farmLoops.taiyaki=true
 task.spawn(function()
 while S.alive and farm.taiyaki do
-pcall(F.taiyakiCheck)
+F.featureCall("taiyaki",F.taiyakiCheck)
 if not F.waitWhile(math.random(120,300),"taiyaki") then break end
 end
 F.farmLoops.taiyaki=false
@@ -4033,7 +4040,12 @@ end
 F.farmLoops[a]=true
 task.spawn(function()
 while S.alive and farm[a]do
-b(false)
+local ok=F.featureCall("equip",b,false)
+if not ok then
+if a=="bestHeroes" then F.farmBusy.heroes=false
+elseif a=="bestPet" then F.farmBusy.pet=false
+elseif a=="bestGear" then F.farmBusy.gear=false end
+end
 if not F.waitWhile(math.random(60,120),a)then
 break
 end
@@ -4742,9 +4754,17 @@ F.farmLoops.crests=false
 end)
 end
 function F.setCardStatus(a,b)
+if F.cardFlags[a] then F.cardDetails[a]=b end
 if UI.cardStatus[a]then
 UI.cardStatus[a].Text=b
 end
+end
+function F.featureCall(card,action,...)
+local ok,result=pcall(action,...)
+if not ok then
+F.setCardStatus(card,"Error: "..tostring(result).."; auto remains enabled, retrying on next check")
+end
+return ok,result
 end
 function F.fireEvent(c,...)
 local a=F.getRemote(c)
@@ -5225,8 +5245,11 @@ F.farmLoops[a]=true
 task.spawn(function()
 while S.alive and farm[a]do
 if not farm.priority and not F.resting()then
-if F.resolveCrestPrompt then pcall(F.resolveCrestPrompt,"before mode start",false) end
-pcall(d)
+local cards={elemRush="elem",bossRush="rush",worldBoss="bosses",guildBoss="bosses",secretBoss="bosses",chapterRun="chapter"}
+F.featureCall(cards[a] or a,function()
+if F.resolveCrestPrompt then F.resolveCrestPrompt("before mode start",false) end
+d()
+end)
 end
 if not F.waitWhile(math.random(b,c),a)then
 break
