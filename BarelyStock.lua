@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-norepeat"
+S.version="v2026.12.14-storyguard"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -804,6 +804,9 @@ end)
 for _,a in ipairs(f)do
 table.insert(g.items,a)
 end
+end
+if type(F.attachTelemetry)=="function"then
+pcall(F.attachTelemetry,g,c)
 end
 return g
 end
@@ -2195,6 +2198,62 @@ cur=cur.Parent
 end
 return true
 end
+function F.storyBattleActive(data,forceFresh)
+if not forceFresh and F.storyBattleCache and os.clock()-(F.storyBattleCache.at or 0)<1.5 then
+return F.storyBattleCache.active,F.storyBattleCache.evidence
+end
+if (F.stageClearVisible and F.stageClearVisible()) or (F.teamFellVisible and F.teamFellVisible()) then
+F.storyBattleCache={at=os.clock(),active=false,evidence="result screen"}
+return false,"result screen"
+end
+local active,evidence=false,""
+pcall(function()
+local sui=ReplicatedStorage:FindFirstChild("Client") and ReplicatedStorage.Client:FindFirstChild("StoryUI")
+if sui then
+local ok,mod=pcall(require,sui)
+if ok and type(mod)=="table"then
+for _,fn in ipairs({"InStory","InBattle","IsActive","IsInStory"})do
+if type(mod[fn])=="function"then
+local ok2,v=pcall(mod[fn])
+if ok2 and v==true then active=true evidence="StoryUI."..fn break end
+elseif mod[fn]==true then
+active=true evidence="StoryUI."..fn break
+end
+end
+end
+end
+end)
+if not active and type(data)=="table"then
+if data.inStory==true or data.storyActive==true or data.inStoryBattle==true then
+active=true evidence="data story flag"
+else
+for _,key in ipairs({"mode","battleMode","currentMode","activity","state"})do
+local v=data[key]
+if type(v)=="string"and string.find(string.lower(v),"story",1,true)then
+active=true evidence="data "..key.."="..v break
+end
+end
+end
+end
+if not active then
+pcall(function()
+local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not pg then return end
+for _,obj in ipairs(pg:GetDescendants())do
+if obj:IsA("TextLabel")and F.guiVisible(obj)and not(UI.gui and obj:IsDescendantOf(UI.gui))then
+local txt=string.upper(obj.Text or "")
+if string.match(txt,"WAVE%s+%d+%s*/%s*%d+")then
+active=true evidence="Story wave HUD ("..txt:sub(1,24)..")" break
+elseif string.match(txt,"STAGE%s+%d+%s*%-%s*%d+")and not string.find(txt,"CLEAR",1,true)and not string.find(txt,"SELECT",1,true)then
+active=true evidence="Story stage HUD ("..txt:sub(1,24)..")" break
+end
+end
+end
+end)
+end
+F.storyBattleCache={at=os.clock(),active=active,evidence=evidence}
+return active,evidence
+end
 function F.waveModeState(data,forceFresh)
 if not forceFresh and F.waveCache and os.clock()-(F.waveCache.at or 0)<2 then
 return F.waveCache.active,F.waveCache.waveNum,F.waveCache.evidence
@@ -2272,6 +2331,10 @@ return false,"manual wave"
 end
 if not farm.recommended and not farm.priority then return false,"not recommended" end
 local data=S.getData()
+local inStory,storyEv=F.storyBattleActive(data,true)
+if inStory then
+return false,"story battle active ("..tostring(storyEv)..")"
+end
 local active,waveNum,evidence=F.waveModeState(data)
 if not active then return false,"no wave" end
 if not force and os.clock()-(farm.waveExitAt or 0)<20 then
@@ -3409,13 +3472,18 @@ if pending.mode=="Story" then
 local stars=F.storyStarsAt(data,pending.target,pending.diff)
 local fl=F.frontierLock(data)
 local clear=F.stageClearVisible()
+local inStory,storyEv=F.storyBattleActive(data)
+if inStory then pending.sawBattle=true pending.outSeenAt=nil end
 if not clear then a.clearLatch=false end
 if clear and not a.clearLatch and elapsed>5 then
 a.clearLatch=true
 F.adaptWin(pending,data)
 elseif stars>pending.stars and elapsed>5 then
 F.adaptWin(pending,data)
-elseif elapsed>25 and F.waveModeState(data) then
+elseif elapsed>25 and not inStory and F.waveModeState(data) then
+if not pending.outSeenAt then
+pending.outSeenAt=os.clock()
+elseif os.clock()-pending.outSeenAt>=3 then
 if stars>=1 then
 F.adaptWin(pending,data)
 else
@@ -3424,10 +3492,11 @@ farm.storyRestartAt=os.clock()+8
 a.reason="battle ended, back in Infinity, manual drive restarts frontier "..F.stageLabel(fl).." in 8s"
 if F.priorityLast then F.priorityLast.storyPriority=0 end
 end
-elseif elapsed>180 then
+end
+elseif (not inStory and elapsed>180) or elapsed>360 then
 a.pending=nil
 farm.storyRestartAt=os.clock()+8
-a.reason="no story result in 180s, not counted as death, manual drive retries frontier "..F.stageLabel(fl).." in 8s"
+a.reason="no story result in "..math.floor(elapsed).."s, not counted as death, manual drive retries frontier "..F.stageLabel(fl).." in 8s"
 if F.priorityLast then F.priorityLast.storyPriority=0 end
 end
 else
@@ -4829,6 +4898,23 @@ end
 function F.startStoryOnce(caller)
 caller=caller or "manual-button"
 if F.blockStoryStarter(caller,"frontier") then return false end
+local c=S.getData()
+if F.storyBattleActive then
+local inStory,storyEv=F.storyBattleActive(c,true)
+if inStory then
+farm.recActivity="In Story battle ("..tostring(storyEv).."), waiting for stage finish"
+F.setCardStatus("story",farm.recActivity)
+return false
+end
+end
+if (F.stageClearVisible and F.stageClearVisible()) or (F.teamFellVisible and F.teamFellVisible()) then
+farm.recActivity="Result screen active, waiting before next Story stage"
+return false
+end
+local rRead,inRaidNow=F.inRaidNow()
+if rRead and inRaidNow then
+return false
+end
 if farm.recommended or farm.priority then
 F.applyRecStoryAuto("manual drive start")
 if F.adapt().pending then return false end
@@ -4837,7 +4923,7 @@ if os.clock()-(farm.lastStoryStartAt or 0)<8 then return false end
 farm.lastStoryStartAt=os.clock()
 end
 if F.resolveCrestPrompt then F.resolveCrestPrompt("before Story start",true) end
-local c=S.getData()
+c=S.getData()
 local a=F.storyTargetStage(c)
 local d=F.storyDiffResolved(c)
 if farm.recommended or farm.priority then
@@ -6148,6 +6234,84 @@ else
 nextStep="raid easy to hard, 3 wins scale up, death scales down"
 end
 UI.cardStatus.recommended.Text=S.version.." "..phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | "..(farm.taiyakiNote~="" and farm.taiyakiNote or "Auto Taiyaki +10% gems")..(farm.storyAutoNote and farm.storyAutoNote~="" and " | "..farm.storyAutoNote or "")..(farm.gameAutoKillNote~="" and " | "..farm.gameAutoKillNote or "")
+end
+function F.attachTelemetry(snap,data)
+if type(snap)~="table"or type(data)~="table"then return end
+snap.scriptVersion=S.version
+local accLv=tonumber(data.level or data.playerLevel)
+if accLv and accLv>0 then snap.level=math.floor(accLv) end
+local phaseText,power,minLv,avgLv,ready=F.recPhase(data)
+local done,cap,_,nextStage=F.storyProgress(data)
+local a=F.adapt and F.adapt() or {}
+local pKey="idle"
+local sLine=""
+if farm.secretActive then
+pKey="secret_boss"
+sLine=farm.secretQueued and "SECRET BOSS ACTIVE: queued right after current raid" or "SECRET BOSS ACTIVE: priority fight active"
+elseif farm.recommended then
+if ready or a.mode=="Raid"then
+pKey="raid"
+else
+pKey="story"
+end
+sLine=F.adaptStatusText and F.adaptStatusText(data) or (farm.recActivity or phaseText or "")
+elseif farm.raid then
+pKey="raid"
+sLine="Manual Raid Loop active"
+elseif farm.storyMode then
+pKey="story"
+sLine="Manual Story Loop active"
+elseif farm.summon then
+pKey="summoning"
+sLine="Auto Summon x50 active, "..tostring(farm.summonPulls or 0).." pulls"
+else
+sLine="Connected, AFK loops paused"
+end
+snap.phase=pKey
+snap.statusLine=tostring(sLine):sub(1,220)
+snap.power={team=math.floor(tonumber(power) or 0),minLevel=math.floor(tonumber(minLv) or 0),avgLevel=math.floor(tonumber(avgLv) or 0)}
+snap.story={
+frontier=tonumber(nextStage) or nil,
+label=F.stageLabel and F.stageLabel(tonumber(nextStage) or 1) or nil,
+cleared=tonumber(done) or 0,
+totalStages=tonumber(cap) or 65,
+autoMode="off",
+}
+local bossNames={raid_gun="Arsenal Horror",raid_golem="Siege Golem",raid_twin="Twin Devils"}
+local diffNames={"Normal","Nightmare","Abyss"}
+snap.raid={
+boss=bossNames[farm.raidBoss] or S.prettify(tostring(farm.raidBoss or "Arsenal Horror")),
+difficulty=diffNames[farm.raidDiff or 1] or "Normal",
+wins=tonumber(data.raidWins) or 0,
+deaths=tonumber(a.raidDeaths) or 0,
+}
+snap.economy={
+pullsSession=tonumber(farm.summonPulls) or 0,
+gemsSpentSession=(tonumber(farm.summonPulls) or 0)*100,
+}
+local _,tLeft=F.taiyakiNow(data)
+snap.buff={
+taiyakiSeconds=math.max(0,math.floor(tonumber(tLeft) or 0)),
+taiyakiStock=tonumber(F.taiyakiStock(data)) or 0,
+}
+if type(data.team)=="table"then
+local roles={"DPS","Support","Healer",tostring(farm.slot4 or "Tank")}
+local teamOut={}
+for idx=1,math.min(4,#data.team)do
+local hid=data.team[idx]
+if type(hid)=="string"and hid~=""then
+table.insert(teamOut,{
+id=hid,
+name=S.prettify(hid),
+role=roles[idx] or "Slot",
+level=type(data.lv)=="table"and tonumber(data.lv[hid]) or 1,
+dupes=type(data.dupes)=="table"and tonumber(data.dupes[hid]) or 0,
+awakened=type(data.evo)=="table"and (data.evo[hid]==true or (tonumber(data.evo[hid]) or 0)>0) or false,
+})
+end
+end
+if #teamOut>0 then snap.team=teamOut end
+end
 end
 function F.gemsReady(data)
 return data and (tonumber(data.gems) or 0)>=5000
