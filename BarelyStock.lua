@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-storyfix"
+S.version="v2026.12.14-storynext"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -1930,7 +1930,7 @@ else
 F.setFarmStatus(F.farmSummary())
 end
 if UI.cardStatus.story then
-UI.cardStatus.story.Text=farm.storyMode==true and"Next stage"
+UI.cardStatus.story.Text=(farm.recommended or farm.priority) and (farm.storyDriverNote or "Story driver waiting") or farm.storyMode==true and"Next stage"
 or farm.storyMode=="repeat"and"Repeat stage"or"Off"
 end
 if UI.cardStatus.raid then
@@ -2059,16 +2059,21 @@ end
 function F.storyLockNote()
 return "last story start: "..tostring(farm.lastStoryCaller or "none").." stage "..(farm.lastStoryStage and farm.lastStoryStage>0 and F.stageLabel(farm.lastStoryStage) or "-")..(farm.lastStoryBlocker~="" and " | blocked: "..farm.lastStoryBlocker or "")
 end
+function F.storyDriverStatus(message)
+farm.storyDriverNote=message
+F.setCardStatus("story",message)
+if F.recommendedStatus then F.recommendedStatus() end
+end
 function F.lockStoryDriver(reason)
 if not farm.recommended and not farm.priority then return false end
 farm.storyPlan="Progress"
-farm.storyMode=false
+farm.storyMode=true
 farm.storyChapter=0
 farm.storyStageSel=0
 farm.chapterRun=false
 farm.waveFarm=false
 farm.retryDefeat=false
-if UI.storyModeButton then UI.storyModeButton.Text="   Off" end
+if UI.storyModeButton then UI.storyModeButton.Text="   Next" end
 if UI.storyPlanButton then UI.storyPlanButton.Text="   Progress" end
 if UI.storyChapterButton then UI.storyChapterButton.Text="   Auto" end
 if UI.storyStageButton then UI.storyStageButton.Text="   Auto" end
@@ -2083,7 +2088,7 @@ if not farm.recommended and not farm.priority then return false end
 if caller=="frontier-driver" then return false end
 farm.lastStoryBlocker=tostring(caller).." tried stage "..tostring(stage or "?").." under Recommended, frontier-driver only"
 F.lockStoryDriver(caller)
-F.fireSetting("storyAuto",false)
+F.applyRecStoryAuto("blocked alternate starter")
 F.refreshFarmStatus("BLOCKED story starter: "..farm.lastStoryBlocker.." | "..F.storyLockNote())
 if F.recommendedStatus then F.recommendedStatus() end
 return true
@@ -2091,19 +2096,22 @@ end
 function F.storyAutoDesired(data)
 if not farm.recommended and not farm.priority then return nil end
 F.clearStoryRepeatState()
-return false
+local _,_,_,_,finished=F.storyProgress(data)
+if finished then return false end
+return true
 end
 function F.applyRecStoryAuto(reason)
 local desired=F.storyAutoDesired(S.getData())
 if desired==nil then return nil end
-if not farm.storyAutoOffSent then
-farm.storyAutoOffSent=true
-F.fireSetting("storyAuto",false)
+local data=S.getData()
+if data and data.storyAuto~=desired and os.clock()-(farm.storyAutoSentAt or -10)>=3 then
+local ok,err=F.fireSetting("storyAuto",desired)
+farm.storyAutoSentAt=os.clock()
+if not ok then F.storyDriverStatus("AUTO NEXT setting failed: "..tostring(err)) end
 end
 F.lockStoryDriver(reason)
-local a=F.adapt()
-farm.storyAutoNote="norepeat frontier-driver only, game story auto OFF | frontier "..F.stageLabel(F.frontierLock(S.getData()))..(a.lastClearStage and (" | last clear "..F.stageLabel(a.lastClearStage)) or "").." | "..F.storyLockNote()
-return false
+farm.storyAutoNote="Native AUTO NEXT | frontier "..F.stageLabel(F.frontierLock(data)).." | "..F.storyLockNote()
+return desired
 end
 function F.killGameAutos(reason)
 local data=S.getData()
@@ -2161,17 +2169,34 @@ cur=cur.Parent
 end
 return true
 end
+function F.storyResultVisible(kind)
+local pg=LocalPlayer:FindFirstChildOfClass("PlayerGui")
+if not pg then return false end
+for _,obj in ipairs(pg:GetDescendants()) do
+if obj:IsA("TextLabel") and not (UI.gui and obj:IsDescendantOf(UI.gui)) then
+local visible=true
+local parent=obj
+while parent and parent~=pg do
+if (parent:IsA("GuiObject") and not parent.Visible) or (parent:IsA("ScreenGui") and not parent.Enabled) then visible=false break end
+parent=parent.Parent
+end
+if visible then
+local text=string.upper(obj.Text or "")
+local match=kind=="clear" and (string.find(text,"STAGE CLEAR",1,true) or text=="VICTORY" or string.find(text,"STAGE COMPLETE",1,true) or string.find(text,"YOU WIN",1,true))
+or kind=="defeat" and (string.find(text,"TEAM FELL",1,true) or text=="DEFEAT" or string.find(text,"YOU DIED",1,true))
+if match then return true,obj:GetFullName() end
+end
+end
+end
+return false
+end
 function F.storyBattleActive(data,forceFresh)
 if not forceFresh and F.storyBattleCache and os.clock()-(F.storyBattleCache.at or 0)<1.5 then
 return F.storyBattleCache.active,F.storyBattleCache.evidence
 end
-if (F.stageClearVisible and F.stageClearVisible()) or (F.teamFellVisible and F.teamFellVisible()) then
+if F.storyResultVisible("clear") or F.storyResultVisible("defeat") then
 F.storyBattleCache={at=os.clock(),active=false,evidence="result screen"}
 return false,"result screen"
-end
-if F.waveModeState and F.waveModeState(data,forceFresh) then
-F.storyBattleCache={at=os.clock(),active=false,evidence="Infinity Waves hub"}
-return false,"Infinity Waves hub"
 end
 local active,evidence=false,""
 pcall(function()
@@ -2179,7 +2204,7 @@ local sui=ReplicatedStorage:FindFirstChild("Client") and ReplicatedStorage.Clien
 if sui then
 local ok,mod=pcall(require,sui)
 if ok and type(mod)=="table"then
-for _,fn in ipairs({"InStory","InBattle","IsInStory"})do
+for _,fn in ipairs({"InStory","IsInStory"})do
 if type(mod[fn])=="function"then
 local ok2,v=pcall(mod[fn])
 if ok2 and v==true then active=true evidence="StoryUI."..fn break end
@@ -2322,6 +2347,7 @@ if readable and inRaid then return "Raid battle","raid","RaidUI.InRaid" end
 return nil,nil,nil
 end
 function F.handleStoryBlocker(data,ready,secretOn)
+if farm.storyNativeOwned then return nil end
 if secretOn or ready then
 farm.storyBlockSince=0
 farm.storyBlockKey=""
@@ -3234,7 +3260,7 @@ local wd=""
 if a.mode=="Raid" then wd=" W"..a.raidWinsAt.."/D"..a.raidDeaths
 else wd=" W"..a.storyWins.."/D"..a.storyDeaths end
 local fl=F.frontierLock(data)
-local autoMode="norepeat frontier-driver only, game auto OFF | "..F.storyLockNote()..(a.lastClearStage and (" last clear "..F.stageLabel(a.lastClearStage)) or "")
+local autoMode="native Next | "..F.storyLockNote()
 return a.mode.." "..a.target.." diff "..a.diff..wd.." | story "..done.."/"..cap.." ("..pct.."%) frontier locked "..F.stageLabel(fl).." auto "..autoMode.." | "..lock.." | Next: "..a.reason
 end
 function F.adaptBegin(mode,target,diff,data)
@@ -3400,6 +3426,45 @@ if F.recommendedStatus then F.recommendedStatus() end
 end
 function F.adaptCheck(data)
 local a=F.adapt()
+if (farm.recommended or farm.priority) and farm.storyNativeOwned then
+F.frontierLock(data)
+local _,_,_,_,finished=F.storyProgress(data)
+local fell,path=F.storyResultVisible("defeat")
+local clear,clearPath=F.storyResultVisible("clear")
+local active,evidence=F.storyBattleActive(data,true)
+if finished and not active then
+if not clear and not fell and F.waveModeState(data,true) then
+farm.storyNativeOwned=false
+farm.storyNativeDefeated=false
+farm.storyHubSeenAt=nil
+F.storyDriverStatus("Story complete, returned to Infinity; Story driver finished")
+else
+F.storyDriverStatus("Story complete, waiting for result screen to close")
+end
+elseif fell then
+farm.storyNativeDefeated=true
+farm.storyHubSeenAt=nil
+F.storyDriverStatus("Defeat visible: "..path..", waiting for Infinity hub")
+elseif clear then
+farm.storyHubSeenAt=nil
+F.storyDriverStatus("Stage clear: "..clearPath..", native AUTO NEXT owns progression")
+elseif active then
+farm.storyHubSeenAt=nil
+F.storyDriverStatus("Story active: "..evidence..", native AUTO NEXT owns progression")
+elseif farm.storyNativeDefeated and F.waveModeState(data,true) then
+farm.storyHubSeenAt=farm.storyHubSeenAt or os.clock()
+if os.clock()-farm.storyHubSeenAt>=3 then
+farm.storyNativeOwned=false
+farm.storyNativeDefeated=false
+farm.storyHubSeenAt=nil
+farm.storyRestartAt=os.clock()+8
+F.storyDriverStatus("Defeat ended in Infinity, restarting frontier "..F.stageLabel(F.frontierLock(data)).." after 8s")
+end
+else
+F.storyDriverStatus("Native AUTO NEXT owns Story; waiting for battle/result evidence, no duplicate start")
+end
+return
+end
 if F.backoffExpired() then F.exitBackoff(data,"10 min hard cap") return end
 local pending=a.pending
 if not pending then return end
@@ -3466,7 +3531,7 @@ if finished then stage=cap end
 a.farmStage=nil a.oneStarStage=nil a.oneStarAttempts=0
 local diff=a.storyDiff
 if not finished then diff=1 end
-return stage,1,finished and "story done, last stage "..F.stageLabel(stage).." diff 1 manual drive" or "manual drive frontier "..F.stageLabel(stage).." diff 1, story "..done.."/"..cap.." ("..pct.."%), game auto OFF, never backwards"
+return stage,1,finished and "story done" or "start frontier "..F.stageLabel(stage).." diff 1, then native AUTO NEXT"
 end
 function F.adaptRaidTarget(data)
 local a=F.adapt()
@@ -4841,29 +4906,47 @@ function F.startStoryOnce(caller)
 caller=caller or "manual-button"
 if F.blockStoryStarter(caller,"frontier") then return false end
 local c=S.getData()
+local managed=farm.recommended or farm.priority
+local _,_,_,_,finished=F.storyProgress(c)
+if managed and finished then F.storyDriverStatus("Story complete; no frontier start needed") return false end
+if managed and farm.storyNativeOwned then
+F.storyDriverStatus("Native AUTO NEXT owns Story; duplicate start blocked")
+return false
+end
+if not c then F.storyDriverStatus("Waiting for player data") return false end
 if F.storyBattleActive then
 local inStory,storyEv=F.storyBattleActive(c,true)
 if inStory then
 farm.recActivity="In Story battle ("..tostring(storyEv).."), waiting for stage finish"
-F.setCardStatus("story",farm.recActivity)
+if managed then farm.storyNativeOwned=true end
+F.storyDriverStatus(farm.recActivity)
 return false
 end
 end
-if (F.stageClearVisible and F.stageClearVisible()) or (F.teamFellVisible and F.teamFellVisible()) then
+local clear,clearPath=F.storyResultVisible("clear")
+local fell,fellPath=F.storyResultVisible("defeat")
+if clear or fell then
 farm.recActivity="Result screen active, waiting before next Story stage"
+if managed then farm.storyNativeOwned=true farm.storyNativeDefeated=fell and true or false end
+F.storyDriverStatus(farm.recActivity..": "..tostring(clearPath or fellPath))
 return false
 end
 local rRead,inRaidNow=F.inRaidNow()
 if rRead and inRaidNow then
+F.storyDriverStatus("Waiting: Raid battle active")
 return false
 end
 if farm.recommended or farm.priority then
 F.applyRecStoryAuto("manual drive start")
-if F.adapt().pending then return false end
-if os.clock()<(farm.storyRestartAt or 0) then return false end
-if os.clock()-(farm.lastStoryStartAt or 0)<8 then return false end
+local confirmed=S.getData()
+if not confirmed or confirmed.storyAuto~=true then F.storyDriverStatus("Waiting for game data to confirm AUTO NEXT") return false end
+if F.adapt().pending then F.storyDriverStatus("Waiting: another mode has a pending battle") return false end
+if os.clock()<(farm.storyRestartAt or 0) then F.storyDriverStatus("Waiting for frontier restart delay") return false end
+if os.clock()-(farm.lastStoryStartAt or -10)<8 then F.storyDriverStatus("Waiting for Story start cooldown") return false end
 farm.lastStoryStartAt=os.clock()
 end
+if managed and farm.storyStartBusy then F.storyDriverStatus("Story start request already in flight") return false end
+if managed then farm.storyStartBusy=true end
 if F.resolveCrestPrompt then F.resolveCrestPrompt("before Story start",true) end
 c=S.getData()
 local a=F.storyTargetStage(c)
@@ -4879,14 +4962,23 @@ end
 local function tryStart(stage,diff)
 farm.lastStoryCaller=caller
 farm.lastStoryStage=stage
+F.storyDriverStatus("Sending Story start: "..F.stageLabel(stage).." diff "..diff)
 local ok,res=F.invokeRemote("Story","start",stage,diff)
 local good,msg=F.responseState(ok,res)
+if managed and (res==false or res==nil) then good=false msg="unconfirmed reply: "..tostring(res) end
 farm.storyStartNote="stage "..stage.." diff "..diff.." reply "..msg
 return good,msg
 end
 local good,msg=tryStart(a,d)
+if managed and msg=="unconfirmed reply: nil" then
+farm.storyStartBusy=false
+farm.storyNativeOwned=true
+F.storyDriverStatus("Story start reply missing; waiting for battle/result evidence, no duplicate start")
+return false
+end
+if not good and F.isBagFullText(msg) then F.markBagFull(msg) end
 local usedStage,usedDiff=a,d
-if not good then
+if not good and not managed then
 if F.isBagFullText and F.isBagFullText(msg) then F.markBagFull(msg) end
 if F.resolveCrestPrompt then F.resolveCrestPrompt("Story start rejected, retry",true) end
 local retryStage=F.frontierLock(S.getData())
@@ -4899,9 +4991,11 @@ msg="first try stage "..a.." diff "..d..": "..msg.." | retry stage "..retryStage
 if F.isBagFullText and F.isBagFullText(msg2) then F.markBagFull(msg2) end
 end
 end
-if farm.recommended or farm.priority then
+farm.storyStartBusy=false
+if managed then
 if good then
-F.adaptBegin("Story",usedStage,usedDiff,S.getData())
+farm.storyNativeOwned=true
+farm.storyNativeDefeated=false
 farm.recActivity="Story start accepted, "..farm.storyStartNote..", waiting transition (Infinity HUD alone is not a blocker)"
 else
 F.adapt().pending=nil
@@ -4920,6 +5014,7 @@ F.refreshFarmStatus("story start rejected: "..msg)
 F.setCardStatus("story","Story start rejected by server: "..msg)
 if F.recommendedStatus then F.recommendedStatus() end
 end
+F.storyDriverStatus(good and ("Start accepted: "..F.stageLabel(usedStage)..", native AUTO NEXT owns progression") or ("Story start rejected: "..msg))
 return good
 end
 function F.startElemOnce()
@@ -5166,6 +5261,7 @@ end
 F.farmLoops.priority=true
 task.spawn(function()
 while S.alive and farm.priority do
+local tickOK,tickError=pcall(function()
 local blockerState=nil
 if F.resting()then
 F.setCardStatus("priority","Resting after losses")
@@ -5183,6 +5279,7 @@ recReady=rdy
 end
 blockerState=F.handleStoryBlocker(pdata,recReady,secretOn)
 local pending=F.adapt().pending
+if farm.storyNativeOwned then pending={mode="Story"} end
 for _,b in ipairs(F.priorityModes)do
 local c=farm[b.flag]
 if b.flag=="storyPriority"then
@@ -5223,11 +5320,17 @@ if a then
 F.priorityLast[a.flag]=os.clock()
 F.setCardStatus("priority",a.flag=="secretBoss" and "SECRET BOSS ACTIVE priority" or (F.adaptStatusText(S.getData())))
 F.refreshFarmStatus("priority: "..a.label)
-pcall(a.action)
+local ok,err=pcall(a.action)
+if not ok and a.flag=="storyPriority" then
+farm.storyStartBusy=false
+F.storyDriverStatus("Story driver error: "..tostring(err))
+end
 else
 F.setCardStatus("priority",blockerState and farm.waveNote~="" and farm.waveNote or (pending and ("In battle: "..F.adaptStatusText(pdata)) or F.adaptStatusText(pdata)))
 end
 end
+end)
+if not tickOK then F.storyDriverStatus("Story coordinator error: "..tostring(tickError)) end
 if not F.waitWhile(3,"priority")then
 break
 end
@@ -5430,7 +5533,7 @@ UI.battleToggle,UI.raidToggle,UI.claimToggle,UI.hatchToggle,UI.afkToggle=nil,nil
 function F.applyStoryMode(a,c)
 if farm.recommended or farm.priority then
 if a~=false then F.blockStoryStarter("story-auto-dropdown",tostring(a)) end
-a=false
+a=true
 farm.storyPlan="Progress"
 end
 farm.storyMode=a
@@ -6157,7 +6260,7 @@ UI.cardStatus.recommended.Size=UDim2.new(1,-36,0,66)
 S.toggleRowLabel(UI.recommendedCard,"Recommended AFK Preset",146)
 function F.recommendedStatus()
 if not farm.recommended then
-UI.cardStatus.recommended.Text=S.version.." Off. One toggle: Secret Boss top, Story completion first, raid after story done or 45000 power and min lv60. Manual drive: game story auto OFF, script starts frontier stage itself."
+UI.cardStatus.recommended.Text=S.version.." Off. Story starts at the frontier, then native AUTO NEXT owns progression."
 return
 end
 local data=S.getData()
@@ -6175,7 +6278,7 @@ nextStep="raid loop, summon x50 at 5000 gems"
 else
 nextStep="raid easy to hard, 3 wins scale up, death scales down"
 end
-UI.cardStatus.recommended.Text=S.version.." "..phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | "..(farm.taiyakiNote~="" and farm.taiyakiNote or "Auto Taiyaki +10% gems")..(farm.storyAutoNote and farm.storyAutoNote~="" and " | "..farm.storyAutoNote or "")..(farm.gameAutoKillNote~="" and " | "..farm.gameAutoKillNote or "")
+UI.cardStatus.recommended.Text=S.version.." | Story: "..(farm.storyDriverNote or "Waiting for driver").." | "..phase.." | power "..power.." lv min "..minLv.." avg "..avgLv.." | "..activity.." | Next: "..nextStep.." | gems "..gems.." pulls "..farm.summonPulls.." | "..(farm.taiyakiNote~="" and farm.taiyakiNote or "Auto Taiyaki +10% gems")..(farm.storyAutoNote and farm.storyAutoNote~="" and " | "..farm.storyAutoNote or "")..(farm.gameAutoKillNote~="" and " | "..farm.gameAutoKillNote or "")
 end
 function F.attachTelemetry(snap,data)
 if type(snap)~="table"or type(data)~="table"then return end
@@ -6217,7 +6320,7 @@ frontier=tonumber(nextStage) or nil,
 label=F.stageLabel and F.stageLabel(tonumber(nextStage) or 1) or nil,
 cleared=tonumber(done) or 0,
 totalStages=tonumber(cap) or 65,
-autoMode="off",
+autoMode=data.storyAuto==true and "next" or "off",
 }
 local bossNames={raid_gun="Arsenal Horror",raid_golem="Siege Golem",raid_twin="Twin Devils"}
 local diffNames={"Normal","Nightmare","Abyss"}
@@ -6276,6 +6379,8 @@ farm.waveExitAt=0
 farm.waveExitTries=0
 farm.waveNote=""
 farm.storyAutoOffSent=false
+farm.storyAutoSentAt=nil
+farm.storyDriverNote="Starting Story driver"
 farm.storyRestartAt=0
 farm.lastStoryStartAt=0
 farm.storyBlockSince=0
@@ -6288,8 +6393,8 @@ farm.battle=state
 if UI.battleToggle then UI.battleToggle.set(state) end
 F.fireSetting("auto",state)
 farm.storyPlan="Progress"
-farm.storyMode=false
-if UI.storyModeButton then UI.storyModeButton.Text="   Off" end
+farm.storyMode=state and true or false
+if UI.storyModeButton then UI.storyModeButton.Text=state and "   Next" or "   Off" end
 if state then F.applyRecStoryAuto("Recommended on, manual drive") else F.fireSetting("storyAuto",false) farm.storyAutoNote="" farm.storyAutoOffSent=false end
 farm.raid=state
 if UI.raidToggle then UI.raidToggle.set(state) end
@@ -6414,7 +6519,7 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story from Infinity hub easy to hard, game story auto OFF, script manually starts the frontier stage every poll, no Repeat ever. Raid locked until story done or 45000 power and min lv60. Death restarts the same frontier stage, never backwards. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests are manual-only, preset does not roll crests, but a pending crest prompt is auto-resolved so it never blocks Story. Auto Taiyaki cooks and eats to keep the +10% gems buff stacked to 5 hours.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, then Story. Script starts the frontier once; native AUTO NEXT continues. After a visible defeat and return to Infinity, restart the same frontier, never backwards. Story driver reasons appear above. Raid locked until story done or 45000 power and min lv60. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests remain manual. Auto Taiyaki keeps the +10% gems buff.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
@@ -6601,6 +6706,7 @@ end
 end
 function F.profileCapture(name)
 local skip={summonPulls=true,rushStarts=true,chapterRuns=true,losses=true,restUntil=true,taiyakiCooked=true}
+for _,key in ipairs({"storyNativeOwned","storyNativeDefeated","storyHubSeenAt","storyStartBusy","storyAutoSentAt","storyDriverNote","storyRestartAt","lastStoryStartAt"}) do skip[key]=true end
 local data={}
 for k,v in pairs(farm)do
 if not skip[k]and(type(v)=="boolean"or type(v)=="string"or type(v)=="number")then
@@ -6688,6 +6794,7 @@ end
 end
 function F.profileApply(profile)
 local d=profile.farm or{}
+for _,key in ipairs({"storyNativeOwned","storyNativeDefeated","storyHubSeenAt","storyStartBusy","storyAutoSentAt","storyDriverNote","storyRestartAt","lastStoryStartAt"}) do d[key]=nil end
 if d.recommended or d.priority or farm.recommended or farm.priority then
 d.storyPlan="Progress" d.storyMode=false d.storyChapter=0 d.storyStageSel=0 d.chapterRun=false d.waveFarm=false d.retryDefeat=false
 farm.lastStoryBlocker="profile story settings sanitized under Recommended"
