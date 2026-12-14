@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="v2026.12.14-alwaysnext"
+S.version="v2026.12.14-manualdrive"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -2090,25 +2090,20 @@ end
 function F.storyAutoDesired(data)
 if not farm.recommended and not farm.priority then return nil end
 F.clearStoryRepeatState()
-local ready=true
-if F.recPhase then
-local ok,_,_,_,_,r=pcall(F.recPhase,data or S.getData())
-if ok then ready=r end
-end
-if ready and farm.recommended then return false end
-return true
+return false
 end
 function F.applyRecStoryAuto(reason)
-local data=S.getData()
-local desired=F.storyAutoDesired(data)
+local desired=F.storyAutoDesired(S.getData())
 if desired==nil then return nil end
-if desired==true and data and data.storyAuto=="repeat" then farm.storyAutoCorrected="storyAuto was Repeat, corrected to Next ALWAYS" end
-F.fireSetting("storyAuto",desired)
-farm.storyMode=desired
-if UI.storyModeButton then UI.storyModeButton.Text=desired==true and "   Next" or desired=="repeat" and "   Repeat" or "   Off" end
-local ad=F.adapt()
-farm.storyAutoNote=desired and ("story auto Next ALWAYS | frontier locked "..F.stageLabel(F.frontierLock(S.getData()))..(farm.storyAutoCorrected and farm.storyAutoCorrected~="" and " | "..farm.storyAutoCorrected or "")) or "story auto OFF (raid phase)"
-return desired
+if not farm.storyAutoOffSent then
+farm.storyAutoOffSent=true
+F.fireSetting("storyAuto",false)
+end
+farm.storyMode=true
+if UI.storyModeButton then UI.storyModeButton.Text="   Off" end
+local a=F.adapt()
+farm.storyAutoNote="manual drive, game story auto OFF | frontier "..F.stageLabel(F.frontierLock(S.getData()))..(a.lastClearStage and (" | last clear "..F.stageLabel(a.lastClearStage)) or "")
+return false
 end
 function F.killGameAutos(reason)
 local data=S.getData()
@@ -3121,7 +3116,7 @@ return list
 end
 function F.adapt()
 if not farm.adapt then
-farm.adapt={storyDiff=1,raidBossIdx=1,raidDiff=1,wins=0,deaths=0,storyWins=0,storyDeaths=0,raidWinsAt=0,raidDeaths=0,easyWins=0,farmStage=nil,oneStarStage=nil,oneStarAttempts=0,backoff={},backoffUntil=0,backoffStartedAt=0,clearLatch=false,frontierLock=0,deathStage=nil,deathAt=0,deathWhy="",lastWon=false,pending=nil,mode="Story",target="stage 1",diff=1,reason="story first",powerAtFail=0,hardKey=nil,lastClearSecs=0}
+farm.adapt={storyDiff=1,raidBossIdx=1,raidDiff=1,wins=0,deaths=0,storyWins=0,storyDeaths=0,raidWinsAt=0,raidDeaths=0,easyWins=0,farmStage=nil,oneStarStage=nil,oneStarAttempts=0,backoff={},backoffUntil=0,backoffStartedAt=0,clearLatch=false,frontierLock=0,deathStage=nil,deathAt=0,deathWhy="",lastWon=false,pending=nil,mode="Story",target="stage 1",diff=1,reason="story first",powerAtFail=0,hardKey=nil,lastClearSecs=0,lastClearStage=nil,lastClearAt=0}
 end
 return farm.adapt
 end
@@ -3190,7 +3185,7 @@ a.farmStage=nil
 a.backoffUntil=0
 a.backoffStartedAt=0
 if a.hardKey then a.backoff[a.hardKey]=nil a.hardKey=nil end
-a.reason="death backoff exit ("..tostring(why).."), clean wins "..(a.easyWins or 0).."/3, back to frontier "..F.stageLabel(F.frontierLock(data)).." storyAuto Next"
+a.reason="death backoff exit ("..tostring(why).."), clean wins "..(a.easyWins or 0).."/3, back to frontier "..F.stageLabel(F.frontierLock(data)).." manual drive"
 if a.pending and a.pending.mode=="Story" then a.pending=nil end
 if F.priorityLast then F.priorityLast.storyPriority=0 end
 if farm.recommended and F.applyRecStoryAuto then F.applyRecStoryAuto("backoff exit, Next") end
@@ -3207,7 +3202,7 @@ local wd=""
 if a.mode=="Raid" then wd=" W"..a.raidWinsAt.."/D"..a.raidDeaths
 else wd=" W"..a.storyWins.."/D"..a.storyDeaths end
 local fl=F.frontierLock(data)
-local autoMode="Next ALWAYS"
+local autoMode="manual drive, game auto OFF"..(a.lastClearStage and (" last clear "..F.stageLabel(a.lastClearStage)) or "")
 return a.mode.." "..a.target.." diff "..a.diff..wd.." | story "..done.."/"..cap.." ("..pct.."%) frontier locked "..F.stageLabel(fl).." auto "..autoMode.." | "..lock.." | Next: "..a.reason
 end
 function F.adaptBegin(mode,target,diff,data)
@@ -3226,6 +3221,7 @@ local a=F.adapt()
 pending.resultDecided=true
 local secs=math.floor(os.clock()-pending.at)
 a.lastClearSecs=secs
+if pending.mode=="Story" then a.lastClearStage=tonumber(pending.target) a.lastClearAt=os.clock() end
 a.wins=a.wins+1
 a.easyWins=a.easyWins+1
 if pending.mode=="Story" then
@@ -3242,7 +3238,7 @@ a.backoffStartedAt=0
 if a.hardKey then a.backoff[a.hardKey]=nil a.hardKey=nil end
 a.deathStage=nil
 a.frontierLock=math.min(capW,math.max(a.frontierLock or 0,tgt+1))
-a.reason=starsNow.."-star clear stage "..F.stageLabel(tgt).." cancels stale death backoff, frontier advances "..F.stageLabel(a.frontierLock)..", storyAuto Next"
+a.reason=starsNow.."-star clear stage "..F.stageLabel(tgt).." cancels stale death backoff, frontier advances "..F.stageLabel(a.frontierLock)..", manual drive"
 elseif wasFarm then
 local powerNow=F.teamPower(data)
 if a.easyWins>=3 or (a.powerAtFail>0 and powerNow>=a.powerAtFail*1.1) or F.backoffExpired() then
@@ -3251,13 +3247,13 @@ a.farmStage=nil
 a.backoffUntil=0
 a.backoffStartedAt=0
 if a.hardKey then a.backoff[a.hardKey]=nil a.hardKey=nil end
-a.reason="death backoff done ("..why.."), clean wins "..a.easyWins.."/3, back to frontier "..F.stageLabel(F.frontierLock(data)).." storyAuto Next"
+a.reason="death backoff done ("..why.."), clean wins "..a.easyWins.."/3, back to frontier "..F.stageLabel(F.frontierLock(data)).." manual drive"
 else
 a.reason="death backoff farm "..F.stageLabel(a.farmStage or tgt).." clean win "..a.easyWins.."/3, backoff "..math.ceil(F.backoffLeft()/60).."m left hard cap 10m, return frontier after 3 clean wins, power +10% or cap"
 end
 elseif starsNow==1 then
 a.frontierLock=math.min(capW,math.max(a.frontierLock or 0,tgt+1))
-a.reason="1-star win stage "..F.stageLabel(tgt).." diff "..pending.diff.." in "..secs.."s, Next frontier "..F.stageLabel(a.frontierLock).." anyway, auto Next ALWAYS"
+a.reason="1-star win stage "..F.stageLabel(tgt).." diff "..pending.diff.." in "..secs.."s, Next frontier "..F.stageLabel(a.frontierLock).." anyway, manual drive"
 if false then
 if a.oneStarStage==tgt then a.oneStarAttempts=(a.oneStarAttempts or 0)+1 else a.oneStarStage=tgt a.oneStarAttempts=0 end
 if a.oneStarAttempts<3 then
@@ -3313,15 +3309,10 @@ a.reason=a.reason..", harder target retry unlocked"
 end
 end
 a.pending=nil
-if pending.mode=="Story" and farm.recommended and F.storyAutoDesired(data) then
-local _,_,_,_,finished=F.storyProgress(data)
-if not finished then
-local stage,diff=F.adaptStoryTarget(data)
-F.adaptBegin("Story",stage,diff,data)
-a.pending.autoNext=true
-a.reason=a.reason..", game story auto next 5s, tracking stage "..stage
-F.applyRecStoryAuto("story win, auto next")
-end
+if pending.mode=="Story" then
+if F.priorityLast then F.priorityLast.storyPriority=0 end
+farm.storyRestartAt=os.clock()+8
+a.reason=a.reason..", manual drive starts frontier in 8s"
 end
 farm.recActivity=F.adaptStatusText(data)
 F.refreshFarmStatus("adaptive win: "..a.reason)
@@ -3351,7 +3342,9 @@ a.oneStarStage=nil
 a.oneStarAttempts=0
 local flD=F.frontierLock(data)
 a.farmStage=nil
-a.reason=why.." at stage "..F.stageLabel(tonumber(pending.target) or flD).." diff "..pending.diff..", leave to Infinity, wait, restart frontier "..F.stageLabel(flD).." directly, auto Next ALWAYS, never Repeat, never backwards"
+a.reason=why.." at stage "..F.stageLabel(tonumber(pending.target) or flD).." diff "..pending.diff..", manual drive restarts same frontier "..F.stageLabel(flD).." in 8s, game auto OFF, never backwards"
+farm.storyRestartAt=os.clock()+8
+if F.priorityLast then F.priorityLast.storyPriority=0 end
 else
 a.raidDeaths=a.raidDeaths+1
 a.raidWinsAt=0
@@ -3395,12 +3388,19 @@ a.clearLatch=true
 F.adaptWin(pending,data)
 elseif stars>pending.stars or (stars>=1 and elapsed>15) then
 F.adaptWin(pending,data)
-elseif pending.autoNext and pending.stars>=3 and elapsed>25 and F.waveModeState(data) then
+elseif elapsed>25 and F.waveModeState(data) then
+if stars>=1 then
 F.adaptWin(pending,data)
+else
+a.pending=nil
+farm.storyRestartAt=os.clock()+8
+a.reason="battle ended, back in Infinity, manual drive restarts frontier "..F.stageLabel(fl).." in 8s"
+if F.priorityLast then F.priorityLast.storyPriority=0 end
+end
 elseif elapsed>180 then
 a.pending=nil
-a.reason="no story result in 180s, not counted as death, retry frontier locked "..F.stageLabel(fl).." with Next"
-F.applyRecStoryAuto("story timeout, keep Next")
+farm.storyRestartAt=os.clock()+8
+a.reason="no story result in 180s, not counted as death, manual drive retries frontier "..F.stageLabel(fl).." in 8s"
 if F.priorityLast then F.priorityLast.storyPriority=0 end
 end
 else
@@ -3428,7 +3428,7 @@ if finished then stage=cap end
 a.farmStage=nil a.oneStarStage=nil a.oneStarAttempts=0
 local diff=a.storyDiff
 if not finished then diff=1 end
-return stage,diff,finished and "story done, last stage "..F.stageLabel(stage).." diff "..diff.." auto Next ALWAYS" or "frontier locked "..F.stageLabel(stage).." diff 1 auto Next ALWAYS, story "..done.."/"..cap.." ("..pct.."%), never Repeat, never backwards"
+return stage,1,finished and "story done, last stage "..F.stageLabel(stage).." diff 1 manual drive" or "manual drive frontier "..F.stageLabel(stage).." diff 1, story "..done.."/"..cap.." ("..pct.."%), game auto OFF, never backwards"
 end
 function F.adaptRaidTarget(data)
 local a=F.adapt()
@@ -4799,6 +4799,13 @@ end
 return highest+1
 end
 function F.startStoryOnce()
+if farm.recommended or farm.priority then
+F.applyRecStoryAuto("manual drive start")
+if F.adapt().pending then return false end
+if os.clock()<(farm.storyRestartAt or 0) then return false end
+if os.clock()-(farm.lastStoryStartAt or 0)<8 then return false end
+farm.lastStoryStartAt=os.clock()
+end
 if F.resolveCrestPrompt then F.resolveCrestPrompt("before Story start",true) end
 local c=S.getData()
 local a=F.storyTargetStage(c)
@@ -5074,7 +5081,7 @@ end)
 end
 F.priorityModes={
 {flag="secretBoss",label="Secret Boss",cooldown=45,action=function()F.startSecretOnce()end},
-{flag="storyPriority",label="Story",cooldown=90,action=function()F.startStoryOnce()end},
+{flag="storyPriority",label="Story",cooldown=8,action=function()F.startStoryOnce()end},
 {flag="raid",label="Raid",cooldown=120,action=function()
 local b,a=F.inRaidNow()
 if not a then
@@ -5108,7 +5115,7 @@ local recReady=true
 local pdata=S.getData()
 if F.resolveCrestPrompt then F.resolveCrestPrompt("priority guard",false) end
 F.adaptCheck(pdata)
-F.applyRecStoryAuto("Mode Priority guard, Next ALWAYS")
+F.applyRecStoryAuto("Mode Priority manual drive")
 if farm.recommended or farm.priority then
 local _,_,_,_,rdy=F.recPhase(pdata)
 recReady=rdy
@@ -5143,7 +5150,7 @@ if b.flag=="secretBoss" and not secretOn and not farm.secretBoss then
 c=false
 end
 local cd=b.cooldown
-if (farm.recommended or farm.priority) and not recReady and b.flag=="storyPriority" then cd=45 end
+if (farm.recommended or farm.priority) and b.flag=="storyPriority" then cd=8 end
 local d=F.priorityLast[b.flag]or 0
 if c and os.clock()-d>=cd then
 a=b
@@ -5159,7 +5166,7 @@ else
 F.setCardStatus("priority",blockerState and farm.waveNote~="" and farm.waveNote or (pending and ("In battle: "..F.adaptStatusText(pdata)) or F.adaptStatusText(pdata)))
 end
 end
-if not F.waitWhile(blockerState and 5 or math.random(20,40),"priority")then
+if not F.waitWhile(3,"priority")then
 break
 end
 end
@@ -5796,11 +5803,12 @@ UI.priorityToggle=S.toggle(UI.priorityCard,UDim2.new(1,-18,0,130),false,
 function(a)
 farm.priority=a
 if a then
+farm.storyAutoOffSent=false
 F.clearStoryRepeatState()
 farm.storyPlan="Progress"
 farm.storyMode=true
-if UI.storyModeButton then UI.storyModeButton.Text="   Next" end
-F.applyRecStoryAuto("Mode Priority on, Next ALWAYS")
+if UI.storyModeButton then UI.storyModeButton.Text="   Off" end
+F.applyRecStoryAuto("Mode Priority on, manual drive")
 F.startPriorityLoop()
 end
 F.refreshFarmStatus()
@@ -6073,7 +6081,7 @@ UI.cardStatus.recommended.Size=UDim2.new(1,-36,0,66)
 S.toggleRowLabel(UI.recommendedCard,"Recommended AFK Preset",146)
 function F.recommendedStatus()
 if not farm.recommended then
-UI.cardStatus.recommended.Text=S.version.." Off. One toggle: Secret Boss top, Story completion first, raid after story done or 45000 power and min lv60. Story auto Next ALWAYS, never Repeat."
+UI.cardStatus.recommended.Text=S.version.." Off. One toggle: Secret Boss top, Story completion first, raid after story done or 45000 power and min lv60. Manual drive: game story auto OFF, script starts frontier stage itself."
 return
 end
 local data=S.getData()
@@ -6113,6 +6121,9 @@ farm.leftRaidForStory=false
 farm.waveExitAt=0
 farm.waveExitTries=0
 farm.waveNote=""
+farm.storyAutoOffSent=false
+farm.storyRestartAt=0
+farm.lastStoryStartAt=0
 farm.storyBlockSince=0
 farm.storyBlockKey=""
 F.killGameAutos("Recommended on")
@@ -6124,8 +6135,8 @@ if UI.battleToggle then UI.battleToggle.set(state) end
 F.fireSetting("auto",state)
 farm.storyPlan="Progress"
 farm.storyMode=state and true or false
-if UI.storyModeButton then UI.storyModeButton.Text=state and "   Next" or "   Off" end
-if state then F.applyRecStoryAuto("Recommended on") else F.fireSetting("storyAuto",false) farm.storyAutoNote="" end
+if UI.storyModeButton then UI.storyModeButton.Text="   Off" end
+if state then F.applyRecStoryAuto("Recommended on, manual drive") else F.fireSetting("storyAuto",false) farm.storyAutoNote="" farm.storyAutoOffSent=false end
 farm.raid=state
 if UI.raidToggle then UI.raidToggle.set(state) end
 F.fireSetting("raidAuto",false)
@@ -6248,14 +6259,14 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story from Infinity hub easy to hard, game story auto next-stage ON in Phase 1 so next stage starts in 5s, off in raid phase. Raid locked until story done or 45000 power and min lv60. Death or no progress drops difficulty, backs target off 10 min, farms easier stage or boss. 3 wins scale up. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests are manual-only, preset does not roll crests, but a pending crest prompt is auto-resolved so it never blocks Story. Auto Taiyaki cooks and eats to keep the +10% gems buff stacked to 5 hours.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, then finish Story from Infinity hub easy to hard, game story auto OFF, script manually starts the frontier stage every poll, no Repeat ever. Raid locked until story done or 45000 power and min lv60. Death restarts the same frontier stage, never backwards. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests are manual-only, preset does not roll crests, but a pending crest prompt is auto-resolved so it never blocks Story. Auto Taiyaki cooks and eats to keep the +10% gems buff stacked to 5 hours.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
 farm.battle=a
 UI.battleToggle.set(a)
 F.fireSetting("auto",a)
-F.applyStoryMode(a and true or false,true)
+if farm.recommended then farm.storyMode=true else F.applyStoryMode(a and true or false,true) end
 farm.raid=a
 UI.raidToggle.set(a)
 if a then
@@ -6584,8 +6595,8 @@ if farm.recommended then
 farm.crests=false
 if UI.crestsToggle then UI.crestsToggle.set(false) end
 end
-if d.storyMode~=nil then F.applyStoryMode(d.storyMode,true)end
-if farm.recommended or farm.priority then farm.storyPlan="Progress" farm.storyMode=true F.clearStoryRepeatState() F.applyRecStoryAuto("profile loaded, Next ALWAYS") end
+if d.storyMode~=nil and not farm.recommended and not farm.priority then F.applyStoryMode(d.storyMode,true)end
+if farm.recommended or farm.priority then farm.storyPlan="Progress" farm.storyMode=true farm.storyAutoOffSent=false F.clearStoryRepeatState() F.applyRecStoryAuto("profile loaded, manual drive") end
 if profile.monitor~=nil and S.setMonitoring then S.setMonitoring(profile.monitor)end
 if farm.recommended or farm.priority then
 farm.manualRaid=false
