@@ -691,21 +691,12 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   const IDLE_MS = 600000;
   const RARITY_ORDER = ["Divine", "Secret", "Mythic", "Legendary", "Epic", "Rare", "Common"];
   const CATEGORY_ORDER = ["Gear", "Heroes", "Pets", "Scrolls", "Ingredients", "Items", "Currencies", "Other"];
-  // Owner only wants bag, pets, and items. Materials stay out of the
-  // dashboard entirely; the Lua reader still sends them, so this is
-  // reversible by removing a name from this set.
-  const HIDDEN_CATEGORIES = new Set(["ingredients", "scrolls"]);
+  // Owner wants everything in the bag shown, keys, scrolls,
+  // ingredients and all. Owned collection heroes are not bag
+  // contents, so those stay hidden.
   function visibleItems(account) {
     return (account.items || []).filter((i) => {
-      if (HIDDEN_CATEGORIES.has(String(i.category || "").toLowerCase())) return false;
-      // Owned collection heroes stay hidden; only bag heroes show.
-      // Bag heroes arrive as Secret/Divine stacks or Limited, owned
-      // collection entries carry no rarity (newer Lua tags them too).
       if (i.raw && i.raw.source === "owned") return false;
-      if (String(i.category || "").toLowerCase() === "heroes") {
-        const rarity = String(i.rarity || "").toLowerCase();
-        return i.limited === true || rarity === "secret" || rarity === "divine";
-      }
       return true;
     });
   }
