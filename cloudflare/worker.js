@@ -1148,8 +1148,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
     }
     #bg-canvas { display: none; }
   }
-  .account-delete { margin: 10px 0 0; background: none; cursor: pointer; font: inherit; font-size: 12px; color: #ff8a8a; border: 1px solid rgba(255,138,138,0.35); border-radius: 999px; padding: 4px 10px; }
-  .account-delete:disabled { opacity: 0.5; cursor: wait; }
 </style>
 </head>
 <body class="compact">
@@ -1286,8 +1284,22 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       const nameLow = String(i.name || "").trim().toLowerCase();
       const count = Number(i.count);
       if (!Number.isFinite(count) || count <= 0 || !Number.isInteger(count)) return false;
+      if (HIDDEN_CATEGORIES.has(cat)) return false;
       if (i.raw && i.raw.source === "owned") return false;
-      if (cat === "gear" && (JUNK_GEAR_NAMES.has(nameLow) || /^[gp]\d+$/i.test(nameLow))) return false;
+      if (cat === "heroes") {
+        return i.limited === true || rarity === "secret" || rarity === "divine";
+      }
+      if (cat === "pets") {
+        if (NOTABLE_PETS.has(nameLow)) return true;
+        if (i.limited === true) return true;
+        if (rarity === "common" || rarity === "uncommon" || rarity === "rare") return false;
+        return rarity === "secret" || rarity === "divine" || rarity === "mythic" || rarity === "legendary" || rarity === "epic";
+      }
+      if (cat === "gear") {
+        if (JUNK_GEAR_NAMES.has(nameLow) || /^[gp]\d+$/i.test(nameLow)) return false;
+        if (i.limited === true) return true;
+        return rarity === "secret" || rarity === "divine" || rarity === "mythic" || rarity === "legendary";
+      }
       return true;
     });
   }
@@ -1968,8 +1980,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       html += '<span class="chip chip-secret"><b>' + fmt(counts.secret) + "</b> Secret</span>";
       html += '<span class="chip"><b>' + fmt(counts.gear) + "</b> Gear</span>";
       html += "</div></button>";
-      html += '<button class="account-delete" type="button" data-delete-account="' +
-        escapeHtml(account.account) + '">Hapus akun ini</button>';
 
       if (!isCollapsed) {
         html += renderTeamStrip(account.team);
@@ -2171,24 +2181,6 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       }
       return;
     }
-    const del = e.target.closest("[data-delete-account]");
-    if (del) {
-      const name = del.getAttribute("data-delete-account");
-      if (!window.confirm("Hapus " + name + " dari monitor? Data stoknya hilang, akun Roblox-nya tidak terpengaruh. Kalau script-nya masih jalan, dia akan muncul lagi saat sync berikutnya.")) return;
-      del.disabled = true;
-      fetch("/api/stock?account=" + encodeURIComponent(name), {
-        method: "DELETE",
-        headers: { "x-stock-token": getToken(false) },
-      }).then((res) => {
-        if (!res.ok) throw new Error("delete failed");
-        accounts = accounts.filter((a) => a.account !== name);
-        render();
-      }).catch(() => {
-        del.disabled = false;
-        window.alert("Gagal menghapus, coba Refresh dulu.");
-      });
-      return;
-    }
     const btn = e.target.closest("[data-toggle-account]");
     if (!btn) return;
     const name = btn.getAttribute("data-toggle-account");
@@ -2365,24 +2357,6 @@ async function handleGuiScript(req, env) {
   });
 }
 
-async function handleDeleteStock(req, env) {
-  const problem0 = configError(env);
-  if (problem0) return jsonResponse(500, { ok: false, error: problem0 }, true);
-  if (!tokenMatches(req.headers.get("x-stock-token"), env.STOCK_TOKEN)) {
-    return jsonResponse(401, { ok: false, error: "Invalid or missing x-stock-token." }, true);
-  }
-  const account = new URL(req.url).searchParams.get("account") || "";
-  if (!account) return jsonResponse(400, { ok: false, error: "Missing account." }, true);
-  try {
-    await ensureSchema(env);
-    const res = await env.DB.prepare("DELETE FROM accounts WHERE account = ?1").bind(account).run();
-    return jsonResponse(200, { ok: true, deleted: account, changes: res.meta?.changes ?? null }, true);
-  } catch (err) {
-    console.error("[StockMonitor] D1 delete failed:", err.message);
-    return jsonResponse(500, { ok: false, error: "Failed to delete account." }, true);
-  }
-}
-
 async function handler(req, env) {
   const url = new URL(req.url);
   if (url.pathname === "/api/stock") {
@@ -2391,7 +2365,6 @@ async function handler(req, env) {
     }
     if (req.method === "POST") return handlePostStock(req, env);
     if (req.method === "GET") return handleGetStock(req, env);
-    if (req.method === "DELETE") return handleDeleteStock(req, env);
   }
   if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
     // Dashboard HTML is static and identical for everyone (data comes
