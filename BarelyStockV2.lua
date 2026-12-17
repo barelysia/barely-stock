@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="ASTRA 1.13 V2 monitorfix"
+S.version="ASTRA 1.13 V2 raidfix"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -3603,10 +3603,11 @@ avgLv=count>0 and math.floor(sum/count+0.5) or 0
 if minLv==999 then minLv=0 end
 end
 local done,cap,pct,nextStage,finished=F.storyProgress(data)
-local ready=finished or (power>=45000 and minLv>=60)
+local raidWins=data and tonumber(data.raidWins) or 0
+local ready=finished or (power>=45000 and minLv>=60) or minLv>=80 or (raidWins>=25 and minLv>=60)
 local reason="raid unlocked"
 if not ready then
-reason="story "..done.."/"..cap.." ("..pct.." percent) first, or power 45000 and min lv60, now power "..power.." min lv"..minLv
+reason="story "..done.."/"..cap.." ("..pct.." percent) first, or power 45000 and min lv60, or min lv80, or 25 raid wins and min lv60, now power "..power.." min lv"..minLv
 end
 return power,minLv,avgLv,ready,reason
 end
@@ -6432,7 +6433,7 @@ farm.recFails=0
 farm.recWasInRaid=false
 farm.adapt=nil
 F.adapt()
-farm.recActivity="Story first, leveling team to 60/80 with XP scrolls, raid locked until story done or 45000 power min lv60"
+farm.recActivity="Story first, leveling team to 60/80 with XP scrolls, raid locked until story done, 45000 power min lv60, min lv80, or 25 raid wins min lv60"
 farm.manualRaid=false
 farm.leftRaidForStory=false
 farm.waveExitAt=0
@@ -6579,7 +6580,7 @@ UI.recommendedToggle=S.toggle(UI.recommendedCard,UDim2.new(1,-18,0,164),false,
 function(a)
 F.applyRecommended(a)
 end)
-S.note(UI.recommendedCard,"Priority: Secret Boss first, then Story. Script starts the frontier once; native AUTO NEXT continues. After a visible defeat and return to Infinity, restart the same frontier, never backwards. Story driver reasons appear above. Raid locked until story done or 45000 power and min lv60. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests remain manual. Auto Taiyaki keeps the +10% gems buff.",190,132)
+S.note(UI.recommendedCard,"Priority: Secret Boss first, then Story. Script starts the frontier once; native AUTO NEXT continues. After a visible defeat and return to Infinity, restart the same frontier, never backwards. Story driver reasons appear above. Raid locked until story done, 45000 power and min lv60, min lv80, or 25 raid wins and min lv60. Role team and gear, level 60 awaken 80, dupe all +5, gear +5, claim, hatch, anti AFK, summon x50 standard. Crests remain manual. Auto Taiyaki keeps the +10% gems buff.",190,132)
 F.recommendedStatus()
 UI.autoAllToggle=S.toggle(UI.farmCard,UDim2.new(1,-18,0,134),false,
 function(a)
