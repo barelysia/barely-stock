@@ -1,6 +1,6 @@
 pcall(function()game:GetService("StarterGui"):SetCore("SendNotification",{Title="Barely Stock",Text="Loading GUI...",Duration=5})end)
 local S,F,UI={},{},{}
-S.version="ASTRA 1.13 V2"
+S.version="ASTRA 1.13 V2 monitorfix"
 local CONFIG_URL="__STOCK_URL__"
 local CONFIG_TOKEN="__STOCK_TOKEN__"
 local INTERVAL_SECONDS=30
@@ -1574,16 +1574,42 @@ S.setStatus("Connected",C.green)
 S.setDetail(S.lastSentTime or "never")
 return true
 end
-S.setStatus("Connecting...",C.muted)
-local i,a=pcall(S.req,{
+local bodyJson=HttpService:JSONEncode(c)
+S.setStatus("Connecting... "..#bodyJson.." bytes",C.muted)
+local reqCandidates={}
+local seenReq={}
+for _,fn in ipairs({request or false,http_request or false,(http and http.request)or false,(syn and syn.request)or false,S.req or false})do
+if type(fn)=="function"and not seenReq[fn]then
+seenReq[fn]=true
+table.insert(reqCandidates,fn)
+end
+end
+local i,a=false,"send timeout"
+for _,fn in ipairs(reqCandidates)do
+local done=false
+local okRes,resRes=nil,nil
+task.spawn(function()
+okRes,resRes=pcall(fn,{
 Url=S.monitorUrl.."/api/stock",
 Method="POST",
 Headers={
 ["Content-Type"]="application/json",
 ["x-stock-token"]=h,
 },
-Body=HttpService:JSONEncode(c),
+Body=bodyJson,
 })
+done=true
+end)
+local waited=0
+while not done and waited<8 do
+task.wait(0.1)
+waited=waited+0.1
+end
+if done then
+i,a=okRes,resRes
+break
+end
+end
 if generation~=S.monitorGen or S.alive==false then return false end
 if not i then
 S.setStatus("Error: "..tostring(a),C.red)
